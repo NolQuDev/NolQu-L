@@ -31,6 +31,11 @@
 
 ### Added
 
+- The experimental canonical backend now accepts `fn main(){if !0{return 23}}`
+  and `fn main(){if !1{}else{return 7}}`. Its NQAF/13 return check follows
+  the selected arm of an `if` with a known literal guard. A dynamic i64 guard
+  retains both alternatives. A path that diverges needs no result. [Core contract](../../bootstrap/compiler/c0/NEVER.md)
+
 - In experimental canonical Core, a loop such as `while !0 {}` or
   `while !!256 {}` can now satisfy a function's `-> !` contract. The check
   recognizes logical negations of decimal literals in NQAF/13. Variables,

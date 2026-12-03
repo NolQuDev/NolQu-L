@@ -190,6 +190,12 @@ or explicitly returns an `i64` receives `C0B-013`. In the same NQAF/13 unit,
 from a decimal literal and repeated `!` or `not`. For `while !x {}` a parameter
 can change the outcome, so a function ending there still needs to account
 for a possible exit. Recursive calls remain subject to the runtime depth limit.
+
+In NQAF/13 the same literal rule applies to `if`. A function ending with
+`if !0 { return 23 }` returns 23. With `if !256 { return 23 }` the condition
+is false, so the function needs a result on the path past the conditional.
+Both branches still undergo type, name and permission checks. A call in a
+guard runs with its usual effects.
 [Core type and machine contract](../../bootstrap/compiler/c0/NEVER.md)
 
 The status-byte example reads one byte and compares bits 0 and 7. Normalization
