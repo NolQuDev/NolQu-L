@@ -191,7 +191,7 @@ class CanonicalCliTests(unittest.TestCase):
             ("fn main(){\n return (\n}\n", 3, 1, "C0P-006"),
             ("fn main(){\n return missing\n}\n", 2, 9, "C0B-003"),
             ('fn main() {\n    return !""\n}\n', 2, 12, "C0B-012"),
-            ("fn main() {\n    if !0 { return 1 }\n}\n", 3, 1, "C0B-013"),
+            ("fn main() {\n    if !1 { return 1 }\n}\n", 3, 1, "C0B-013"),
             ("fn main() {\n    if not 0 { return 1 }\n}\n", 3, 1, "C0P-004"),
             ("fn bad() -> ! {\n    return 0\n}\nfn main() { return 0 }\n", 2, 5, "C0B-013"),
             ("fn main() {\n    return 1!!\n}\n", 2, 13, "C0P-007"),
@@ -212,6 +212,10 @@ class CanonicalCliTests(unittest.TestCase):
                 self.assertEqual(list(self.temps.iterdir()), [])
 
     def test_return_diagnostic_uses_the_current_function_signature(self):
+        self.source.write_text("fn main() {\n    if !0 { return 1 }\n}\n")
+        for flags in ((), ("--compiler-profile",)):
+            result = self.cli(*flags, "--check", self.source)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         cases = (
             ("fn first() { return !0 }\nfn stop() -> ! {\n}\nfn main() { return 0 }\n",
              b"invalid bottom contract; verify signature and nonreturning paths"),

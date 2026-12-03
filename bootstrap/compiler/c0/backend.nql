@@ -1274,7 +1274,7 @@ fn main() {
         pos = pos + 1
     }
 
-    # /13 post-type flow: N/R/D at+0..2, saved then+3..5, literal+6, kind+7.
+    # /13 post-type flow: N/R/D at+0..2, saved then+3..5, guard truth+6, kind+7.
     # In this pass start is the preceding node's truth: unknown=0, zero=1, nonzero=2.
     pos = 1
     count = 0
@@ -1319,14 +1319,15 @@ fn main() {
         byte_store(index, byte_load(index) * (ch == 0))
         count = count + active
         index = (6815744 + count * 16) * active + 8384512 * (active == 0)
-        byte_store(index, 1)
+        # An IF with a known-zero guard has no entry edge to its then arm.
+        byte_store(index, (kind == 36) * (start == 1) == 0)
         byte_store(index + 1, 0)
         byte_store(index + 2, 0)
         byte_store(index + 3, 0)
         byte_store(index + 4, 0)
         byte_store(index + 5, 0)
-        # Topology has established that the while condition ends at pos - 1.
-        byte_store(index + 6, (kind == 34) * (start == 2))
+        # Both guard kinds own the preceding expression root in verified postorder.
+        byte_store(index + 6, ((kind == 34) + (kind == 36)) * start)
         byte_store(index + 7, kind)
         active = kind == 5
         index = (2756608 + (pos - 1) * 16) * active + 8384640 * (active == 0)
@@ -1338,7 +1339,7 @@ fn main() {
         byte_store(index + 3, byte_load(index))
         byte_store(index + 4, byte_load(index + 1))
         byte_store(index + 5, byte_load(index + 2))
-        byte_store(index, 1)
+        byte_store(index, byte_load(index + 6) != 2)
         byte_store(index + 1, 0)
         byte_store(index + 2, 0)
         byte_store(index + 7, 37)
@@ -1347,13 +1348,15 @@ fn main() {
         left = byte_load(index)
         right = byte_load(index + 1)
         temp = byte_load(index + 2)
+        # The false edge reaches an omitted else or the exit of a while.
+        length = byte_load(index + 6) != 2
         ch = kind == 38
-        left = left * (ch == 0) + ((left + byte_load(index + 3) + (byte_load(index + 7) != 37)) != 0) * ch
+        left = left * (ch == 0) + ((left + byte_load(index + 3) + (byte_load(index + 7) != 37) * length) != 0) * ch
         right = right * (ch == 0) + ((right + byte_load(index + 4)) != 0) * ch
         temp = temp * (ch == 0) + ((temp + byte_load(index + 5)) != 0) * ch
         ch = kind == 35
         temp = temp * (ch == 0) + ((temp + left) != 0) * ch
-        left = left * (ch == 0) + (byte_load(index + 6) == 0) * ch
+        left = left * (ch == 0) + length * ch
         count = count - active
         index = (6815744 + count * 16) * active + 8384512 * (active == 0)
         ch = byte_load(index)

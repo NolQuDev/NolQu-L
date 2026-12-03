@@ -8,10 +8,12 @@ Full Compiler, formal self-hosting or whole-language security qualification.
 
 ## C0.40 Bottom And Bang Qualification Contract
 
-[NEVER.md](../../bootstrap/compiler/c0/NEVER.md) defines NB01..NB07: bounded
-syntax/wire validation, source-owned contracts, independent finite types/flow,
-no invented result payload, preserved permissions and a defined returning-target
-fault. Qualification requires the fourteen-method frontend and eighteen-method
+The C0.40 contract defines NB01 through NB09. These cover bounded syntax and
+wire validation, source-owned contracts, finite types and flow, result payloads,
+permissions, the returning-target fault, generation evidence and literal-guard
+flow for loops and conditionals. [Core invariants](../../bootstrap/compiler/c0/NEVER.md)
+
+Qualification requires the fourteen-method frontend and eighteen-method
 backend suites, all earlier gates and the new actual B/C named Never oracle,
 in addition to the earlier ordered48-method inventory. Missing/stale inputs,
 substituted pairs, omitted selectors or partial success must leave Never/bang

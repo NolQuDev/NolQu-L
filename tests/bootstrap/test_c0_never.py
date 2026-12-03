@@ -235,21 +235,35 @@ class NeverTests(unittest.TestCase):
         flow=flow[:-len(tail)]+('        output_write(6815744, 3 * (kind == 41))\n'+tail)
         observed_source=source[:first]+flow+'    return ok == 0\n}\n'
         b0=candidate_binary('B0_COMPILER',ROOT/'bootstrap/compiler/b0/x86_64-linux/b0.seed')
-        cases=[(b'return x and halt()',1),(b'return x or halt()',1),
-               (b'return 1+(x and halt())',1),(b'return f(x or halt())',1),
-               (b'let v=x and halt() return 0',1),
-               (b'let v=1 v=x or halt() return v',1),
-               (b'if x and halt(){return 1}else{return 2}',1),
-               (b'return x and 1',0),(b'return f(x)',0)]
+        returns = (0, 1, 0)
+        diverges = (0, 0, 1)
+        returns_or_diverges = (0, 1, 1)
+        cases = [
+            (b'return x and halt()', returns_or_diverges),
+            (b'return x or halt()', returns_or_diverges),
+            (b'return 1+(x and halt())', returns_or_diverges),
+            (b'return f(x or halt())', returns_or_diverges),
+            (b'let v=x and halt() return 0', returns_or_diverges),
+            (b'let v=1 v=x or halt() return v', returns_or_diverges),
+            (b'if x and halt(){return 1}else{return 2}', returns_or_diverges),
+            (b'if !0{return 1}else{halt()}', returns),
+            (b'if !1{halt()}return 7', returns),
+            (b'if !1{return 7}else{halt()}', diverges),
+            (b'if !0{halt()}else{return 7}', diverges),
+            (b'if halt(){return 7}else{return 9}', diverges),
+            (b'if x{halt()}return 7', returns_or_diverges),
+            (b'return x and 1', returns),
+            (b'return f(x)', returns),
+        ]
         with tempfile.TemporaryDirectory(prefix='nb-flow-audit-') as directory:
             text=Path(directory)/'observer.nql';text.write_text(observed_source)
             observer=Path(directory)/'observer'
             built=run_native(b0,args=('--compiler-profile',str(text),'-o',str(observer)))
             self.assertEqual((built.returncode,built.stdout,built.stderr),(0,b'',b''))
-            for body,diverges in cases:
+            for body, choose_flow in cases:
                 program=(b'fn halt()->!{halt()}fn f(v){return v}'
                          b'fn choose(x){'+body+b'}fn main(){return 0}')
-                want=bytes([0,0,1, 0,1,0, 0,1,diverges, 0,1,0])
+                want = bytes((*diverges, *returns, *choose_flow, *returns))
                 for profile in (0,1):
                     with self.subTest(body=body,profile=profile):
                         result=run_native(observer,self.source_wire(program,profile))
@@ -275,6 +289,17 @@ class NeverTests(unittest.TestCase):
                 self.reject(b'fn halt()->!{halt()}fn f(a,b){return a+b}fn main(){'+body+b'}',b'C0B-012',profile)
         self.reject(b'fn halt()->!{halt()}fn main(){halt()return missing}',b'C0B-003')
         self.reject(b'fn halt()->!{halt()}fn f(a){return a}fn main(){return f(halt(),1)}',b'C0B-008')
+        for profile in (0, 1):
+            self.reject(b'fn main(){if !0{return 7}else{return missing}}', b'C0B-003', profile)
+            self.reject(b'fn main(){if !1{return !"bad"}else{return 7}}', b'C0B-012', profile)
+            self.reject(b'fn f(x){return x}fn main(){if !1{return f()}else{return 7}}',
+                        b'C0B-008', profile)
+            source = b'fn main(){if !1{return syscall6(39,0)}else{return 7}}'
+            result = run_native(self.frontend, encode_profile_source(source) if profile else source)
+            self.assertEqual((result.returncode, result.stdout), (1, b''))
+            self.assertIn(b'error[C0S-001]:', result.stderr)
+            self.reject(b'fn bad()->!{if !0{bad()}else{return 3}}fn main(){return 0}',
+                        b'C0B-013', profile)
         self.reject(b'fn halt()->!{halt()}fn main(){halt()return syscall0(39)}',b'C0B-008')
         # syscall6 is the implemented raw API; syscall0 is just an unknown name.
         source=b'fn halt()->!{halt()}fn main(){halt()return syscall6(39,0)}'
@@ -493,6 +518,7 @@ class NeverTests(unittest.TestCase):
 
     def test_generation_never_and_bang_contract(self):
         for profile in (0,1):
+            self.check_literal_if_flow(profile)
             self.check_negated_literal_loop(profile)
             self.check_return_diagnostic_for_signature(profile)
             source=b'fn halt()->!{halt()}fn main(){if !0{return 7}else{halt()}}'
@@ -514,6 +540,31 @@ class NeverTests(unittest.TestCase):
             self.check_shift_faults_with_bang(profile)
         self.test_bottom_main_fallthrough_guard()
         self.test_comment_and_quoted_headers_cannot_supply_a_contract()
+
+    def check_literal_if_flow(self, profile):
+        programs = (
+            (b'fn idle()->!{if !0{idle()}}fn main(){if !0{write("T")return 23}}', 23, b'T'),
+            (b'fn main(){if not (!!256){write("F")}else{write("E")return 7}}', 7, b'E'),
+            (b'fn main(){if !!72057594037927936{if !1{}else{return 19}}}', 19, b''),
+            (b'fn guard(){write("G")return 0}fn main(){if !guard(){write("T")return 1}'
+             b'else{write("F")return 2}}', 1, b'GT'),
+        )
+        for source, expected_status, expected_output in programs:
+            with self.subTest(source=source, profile=profile):
+                result = self.execute(self.compile(source, profile))
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (expected_status, expected_output, b''))
+        bodies = (
+            b'if !1{return 7}', b'if !0{}else{return 7}', b'if !x{return 7}',
+            b'if !(1-0){return 7}', b'if !(1-1){return 7}',
+            b'if x{if !0{return 1}}else{if !1{return 2}}',
+        )
+        for body in bodies:
+            with self.subTest(body=body, profile=profile):
+                source = b'fn pick(x){\n' + body + b'\n}\nfn main(){return pick(0)}'
+                result = self.reject(source, profile=profile)
+                self.assertEqual(result.stderr, b'input:3:1: error[C0B-013]: function may '
+                                 b'reach its end without returning an i64\n')
 
 
 if __name__ == '__main__':

@@ -54,9 +54,9 @@ whose operand diverges has no normal return edge. `main` may declare `-> !`;
 startup then expects no return value or exit-status conversion.
 
 The analysis recognizes nonreturning declared calls after exact global name
-and arity resolution. In NQAF/13 a `while` guard is provably true if a decimal
-literal, optionally grouped and prefixed with any number of logical `!` or
-`not` operators, evaluates to a nonzero i64. For example, `while !0 {}` and
+and arity resolution. In NQAF/13 the compiler knows the truth of an `if` or
+`while` guard formed from a decimal literal, grouping, and any number of
+logical `!` or `not` prefixes. Every nonzero i64 is true. For example, `while !0 {}` and
 `while not (!256) {}` satisfy the loop rule. `while !256 {}`, `while !x {}`
 and `while !(1-1) {}` retain a possible exit. Unary arithmetic minus, bitwise
 complement, comparisons and calls are outside this literal proof. The compiler
@@ -86,9 +86,15 @@ Bottom on the right alone leaves a reachable normalized i64 short-circuit
 result. The compiler must never load a missing RHS result on a diverging path.
 
 The backend independently tracks normal continuation, inhabited return and
-divergence. Sequences propagate later edges only from normal predecessors;
-branches join their reachable edges; an absent else retains the false normal
-edge. Unsafe blocks preserve the same type and result obligations. A producer's
+divergence. Sequences propagate later edges only from normal predecessors.
+For a known `if` guard, only the selected arm contributes to those three
+outcomes. An omitted else can fall through when the guard may be false.
+When a dynamic guard produces an i64, both arms contribute. A diverging
+guard reaches neither arm. A selected arm may also diverge before producing
+a result. Every arm undergoes name, type,
+arity and permission checks, and a function declared `-> !` rejects an
+inhabited return even in an unselected arm. Unsafe blocks preserve the same
+type and result obligations. A producer's
 annotation is not itself a proof of nonreturning behavior.
 
 Possible expression divergence is tracked separately from its value type.
@@ -143,10 +149,10 @@ For an unannotated function in /13, a possible path to the closing brace
 produces `C0B-013` at that brace with the message
 `function may reach its end without returning an i64`. An explicit `-> !`
 uses the bottom-contract diagnostic. For example, `fn main(){if !0{return 1}}`
-needs a return after the conditional or an `else` whose body returns or
-diverges. The return analysis keeps both branches of an `if` even when its
-condition has a known runtime value. Using only `not` in this example selects
-the older return check, which reports `C0P-004` in the frontend.
+returns 1. With `if !1`, the same body may reach the closing brace and
+receives `C0B-013`. A parameter in `if !x` also leaves a possible false edge.
+Using only `not` in `fn main(){if not 0{return 1}}` selects the older format
+and its frontend return check reports `C0P-004`.
 
 ## Machine Contract And Resources
 
@@ -197,9 +203,10 @@ This internal reuse adds neither an arena nor a transport field.
 In the existing /13 flow pass, a scalar tracks whether the preceding node
 is known zero, known nonzero, or unknown. A literal sets it from all eight
 validated immediate bytes, logical NOT flips a known value, and every other
-node clears it. Both NOT and a while guard own the immediately preceding
-expression root in validated postorder. Each while saves that fact before
-its body is scanned. This takes constant work per node and one existing
+node clears it. NOT, IF and WHILE each own the immediately preceding
+expression root in validated postorder. The guard's existing frame byte
+holds its truth across nested blocks and the transition to an else arm.
+This takes constant work per node and one existing
 local. Branch emission and runtime evaluation follow the original tree.
 Older NQAF versions keep their existing return checks.
 Source correspondence
@@ -231,6 +238,7 @@ native authority and false artifact/proof promotion.
 | NB06 returning target reaches a defined guard | `test_returning_target_faults_before_reading_a_result`, `test_bottom_main_fallthrough_guard` |
 | NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract` plus producer/consumer missing-input, selector and false-success controls |
 | NB08 only a true literal/NOT chain removes the loop's false edge | `test_literal_loop_proof_and_ordinary_never_identifier` and `test_generation_never_and_bang_contract`, including finite loop-body effects in both profiles |
+| NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.
