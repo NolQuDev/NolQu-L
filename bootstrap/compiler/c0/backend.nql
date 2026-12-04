@@ -1319,15 +1319,15 @@ fn main() {
         byte_store(index, byte_load(index) * (ch == 0))
         count = count + active
         index = (6815744 + count * 16) * active + 8384512 * (active == 0)
-        # An IF with a known-zero guard has no entry edge to its then arm.
-        byte_store(index, (kind == 36) * (start == 1) == 0)
+        # IF and WHILE own the preceding expression root. A known zero skips the body.
+        ch = ((kind == 34) + (kind == 36)) * start
+        byte_store(index, ch != 1)
         byte_store(index + 1, 0)
         byte_store(index + 2, 0)
         byte_store(index + 3, 0)
         byte_store(index + 4, 0)
         byte_store(index + 5, 0)
-        # Both guard kinds own the preceding expression root in verified postorder.
-        byte_store(index + 6, ((kind == 34) + (kind == 36)) * start)
+        byte_store(index + 6, ch)
         byte_store(index + 7, kind)
         active = kind == 5
         index = (2756608 + (pos - 1) * 16) * active + 8384640 * (active == 0)

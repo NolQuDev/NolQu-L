@@ -134,6 +134,10 @@
 
 ### Fixed
 
+- Canonical C0.40 now excludes the body of a provably false `while` from
+  the function's flow summary. For example, `while !1 { halt() } return 7`
+  records only the return. The compiler still checks the skipped body.
+
 - In canonical Core, `C0B-013` now identifies the possible missing `i64`
   return in an unannotated function. The diagnostic points to the closing
   brace. A function declared `-> !` still receives the bottom-contract message.

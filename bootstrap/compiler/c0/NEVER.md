@@ -97,6 +97,13 @@ inhabited return even in an unselected arm. Unsafe blocks preserve the same
 type and result obligations. A producer's
 annotation is not itself a proof of nonreturning behavior.
 
+A `while` tests its guard before entering the body. When the literal proof
+establishes zero, control continues after the loop. A return, a diverging
+call, or another iteration inside that body contributes no outcome to the
+function. For example, `while !256 { halt() } return 7` has a single return
+outcome. The body still undergoes the usual semantic and permission checks.
+A dynamic guard retains both possible paths when it can produce an i64.
+
 Possible expression divergence is tracked separately from its value type.
 Thus an inhabited `x and recurse()` has both a normal short-circuit edge and
 a recognized diverging edge. Strict parents, argument prefixes, initializers,
@@ -237,7 +244,7 @@ native authority and false artifact/proof promotion.
 | NB05 wide spans/IDs and capacities remain bounded | frontend `test_wide_annotation_spans_names_and_current_function_id`, `test_source_token_and_block_bounds_in_both_profiles`; backend `test_high_name_and_span_callee_contracts` |
 | NB06 returning target reaches a defined guard | `test_returning_target_faults_before_reading_a_result`, `test_bottom_main_fallthrough_guard` |
 | NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract` plus producer/consumer missing-input, selector and false-success controls |
-| NB08 only a true literal/NOT chain removes the loop's false edge | `test_literal_loop_proof_and_ordinary_never_identifier` and `test_generation_never_and_bang_contract`, including finite loop-body effects in both profiles |
+| NB08 literal loop guards select their reachable edge and skipped bodies remain checked | `test_literal_loop_proof_and_ordinary_never_identifier`, `test_flow_summaries_include_conditional_divergence` and `test_generation_never_and_bang_contract` in both profiles |
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
