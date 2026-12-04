@@ -252,6 +252,14 @@ class NeverTests(unittest.TestCase):
             (b'if !0{halt()}else{return 7}', diverges),
             (b'if halt(){return 7}else{return 9}', diverges),
             (b'if x{halt()}return 7', returns_or_diverges),
+            (b'while !1{halt()}return 7', returns),
+            (b'while not (256){return 7}halt()', diverges),
+            (b'while !!0{}return 7', returns),
+            (b'while !1{if x{halt()}else{return 3}}return 7', returns),
+            (b'while !0{while !256{halt()}return 7}', returns),
+            (b'while x{halt()}return 7', returns_or_diverges),
+            (b'while x and halt(){return 1}return 7', returns_or_diverges),
+            (b'while halt(){return 7}return 9', diverges),
             (b'return x and 1', returns),
             (b'return f(x)', returns),
         ]
@@ -345,6 +353,14 @@ class NeverTests(unittest.TestCase):
         false_loop = b'fn main(){while !256{write("N")return 23}return 7}'
         result = self.execute(self.compile(false_loop, profile))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (7, b'', b''))
+        # The later call is reached. A return in the skipped loop cannot mask it.
+        source = (b'fn halt()->!{halt()}fn main(){while !256{write("N")return 19}'
+                  b'write("D")halt()}')
+        self.depth_fault(source, profile, stdout=b'D')
+        # Return annotations and name resolution still cover skipped source.
+        self.reject(b'fn bad()->!{while !1{return 7}bad()}fn main(){return 0}',
+                    b'C0B-013', profile)
+        self.reject(b'fn main(){while !1{return missing}return 7}', b'C0B-003', profile)
         self.reject(b'fn idle()->!{while !256{}}fn main(){return 0}', profile=profile)
         # A binary node must clear the zero tag left by its right operand.
         compound = b'fn idle()->!{\nwhile !(1-0){}\n}\nfn main(){return 7}'
