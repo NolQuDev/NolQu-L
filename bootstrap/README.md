@@ -77,7 +77,7 @@ types and complete stdout writing through independently validated NQAF/12.
 The [static byte contract](compiler/c0/STATIC_BYTES.md) defines the bounded
 grammar, RX representation, exact type rules, machine cost and required fresh
 generation/platform gates. C0.25 and the Machine/Stage0/B0 trust chain are
-preserved. Public metadata remains `1.0.0-alpha.1`/`dev`; Full Compiler, formal
+preserved. Public metadata is `1.0.0-alpha.2`/`dev`. Full Compiler, formal
 full-language self-hosting and Verified nqlc remain unimplemented.
 
 The older 49-byte token-table helper is retained only

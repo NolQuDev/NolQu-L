@@ -41,8 +41,8 @@ not disposable `build/` output.
 
 ## Alpha release assets
 
-An Alpha release includes a committed source archive, an optional offline host
-bundle, SHA256SUMS, BUILD-METADATA.json and QUALIFICATION.json. Both archives
+An Alpha release includes a source tarball, a source ZIP, an optional offline host
+bundle, SHA256SUMS, BUILD-METADATA.json and QUALIFICATION.json. All three archives
 are generated twice and compared before publication. Tar/gzip metadata is
 controlled by the packager; the source archive is made from the exact Git
 revision, preserving public execute bits and the current direct file aliases.

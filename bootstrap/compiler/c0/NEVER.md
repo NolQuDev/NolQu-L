@@ -3,7 +3,7 @@
 Maturity: EXPERIMENTAL. This unnumbered design record is PROPOSED; it does
 not imply formal RFC acceptance or a stable language promise. Qualification
 requires the matched component pair, independent review and the gates below.
-Public version remains 1.0.0-alpha.1, channel dev. Full Compiler, formal
+The C0.40 pair is included in the 1.0.0-alpha.2 source on channel dev. Full Compiler, formal
 full-language self-hosting, Verified nqlc and complete NolQu-L Safety remain
 unimplemented.
 

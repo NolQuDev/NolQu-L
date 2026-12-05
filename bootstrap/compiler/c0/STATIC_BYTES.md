@@ -7,7 +7,7 @@ initializers/assignments and explicit nonreturning result annotations.
 Maturity: EXPERIMENTAL. This unnumbered design record is PROPOSED; no formal
 RFC acceptance or stable language promise is implied. Qualification requires
 the matched frontend/backend pair, independent review and executed gates below.
-Public version remains 1.0.0-alpha.1, channel dev. Full Compiler, formal
+The C0.39 checkpoint used 1.0.0-alpha.1 on channel dev. Full Compiler, formal
 self-hosting, Verified nqlc and complete NolQu-L Safety remain unimplemented.
 
 ## Source And Value Model

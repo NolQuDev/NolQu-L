@@ -1,12 +1,13 @@
 # NolQu-L Roadmap Short
 
-Current metadata (2026-11-01): `1.0.0-alpha.1`, channel `dev`.
+Current development version is `1.0.0-alpha.2` on channel `dev`.
 [Alpha 1 is published](https://github.com/NolQuDev/NolQu-L/releases/tag/v1.0.0-alpha.1).
 Older version strings/counts below describe historical checkpoints. The finite
 offline smoke+differential profile now passes in both PRoot and untraced Native
-Termux, with 96 oracle matches in each. Full Native/Alpha 2 qualification remains
-blocked by the real-hardlink host limit and open historical signal incident.
-No bootstrap/Stable promotion follows from these finite checks.
+Termux, with 96 oracle matches in each. The real-hardlink host limit and the
+open historical signal incident still block full Native qualification for
+Alpha 2. The [Alpha 2 notes](../releases/1.0.0-alpha.2.md) specify the
+x86_64 Linux release target and the scope of the optional Termux bundle.
 
 ## Completed Foundation
 

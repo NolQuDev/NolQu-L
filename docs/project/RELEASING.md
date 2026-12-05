@@ -9,11 +9,10 @@
 
 ## Current development version
 
-`VERSION` contains `1.0.0-alpha.1`; `CHANNEL` remains `dev`. The maintainer
-requested this prerelease naming reset on 2026-10-27 before the initial push to
-`NolQuDev/NolQu-L`. Use `v1.0.0-alpha.1` only as a tag name when a release/tag
-is actually approved and created. Updating metadata does not publish a release.
-No tag, stable promotion or bootstrap milestone is implied by this version.
+`VERSION` identifies `1.0.0-alpha.2` on the `dev` channel. The publisher uses
+tag `v1.0.0-alpha.2` and display name `NolQu-L 1.0.0 alpha.2` for the qualified
+revision. The [Alpha 2 release notes](../releases/1.0.0-alpha.2.md) describe
+the experimental Core contract and host qualification scope.
 
 Older labels such as `1.0.2a1`, their release notes, artifact hashes and test
 receipts are historical and stay unchanged. Consumers comparing raw version
@@ -93,7 +92,7 @@ Release notes must describe the actual target/feature maturity, open incidents
 and unrun checks. Alpha evaluation does not imply stable compatibility or full
 NolQu-L Safety. Formal provenance, signing and SBOM remain NOT IMPLEMENTED;
 build metadata is not an attestation. See [PACKAGING.md](PACKAGING.md) and the
-[Alpha 1 notes](../releases/1.0.0-alpha.1.md).
+[Alpha 1 notes](../releases/1.0.0-alpha.1.md) for the first release.
 
 ## Typical Flow
 

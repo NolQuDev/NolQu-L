@@ -2,7 +2,7 @@
 
 Status: PROPOSED, unnumbered experimental implementation contract. Qualification
 requires independent review and the exact-pair gates below; source presence is
-not a passing gate or an accepted RFC. VERSION/CHANNEL remain
+not a passing gate or an accepted RFC. The C0.36 checkpoint used
 `1.0.0-alpha.1`/`dev`. Full Compiler, formal self-hosting and Verified nqlc remain
 NOT IMPLEMENTED. Earlier [bitwise](BITWISE.md), [unary](UNARY_NEGATION.md) and
 [return-flow](RETURN_FLOW.md) contracts retain their historical scope.
