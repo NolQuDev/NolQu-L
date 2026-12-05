@@ -1,6 +1,7 @@
 # Development validation status
 
-Current metadata: `1.0.0-alpha.1`, channel `dev`.
+Current development version is `1.0.0-alpha.2` on channel `dev`.
+[Alpha 2 release scope](../releases/1.0.0-alpha.2.md).
 [The first Alpha prerelease](https://github.com/NolQuDev/NolQu-L/releases/tag/v1.0.0-alpha.1)
 was published on 2026-10-29 from
 `26ad9b80b5a3164a20854ce3e3798642fba3f15e`. This does not promote Stable,

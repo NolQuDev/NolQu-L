@@ -1,13 +1,13 @@
 # NolQu-L Reference 1.0.2a1
 
 This document describes the Reference Compiler R0 surface. Current project
-metadata is `1.0.0-alpha.1`, channel `dev`; historical `1.0.2a1` descriptions
+metadata is `1.0.0-alpha.2`, channel `dev`; historical `1.0.2a1` descriptions
 do not define the active version.
 
 It does not treat every parser feature as equally stable. For the official status split, see [CORE_LANGUAGE.md](CORE_LANGUAGE.md) and [FEATURE_STATUS.md](FEATURE_STATUS.md).
 
-The inherited `1.0.2a1` reference label is historical; the active public version
-remains `1.0.0-alpha.1`, Dev Alpha. The broad syntax below describes the R0
+The inherited `1.0.2a1` reference label identifies the historical R0 manual.
+The broad syntax below describes the R0
 reference surface. Canonical C0 is a smaller experimental subset; its C0.35
 bitwise extension has independent review and exact-pair qualification gates. See [BITWISE.md](../../bootstrap/compiler/c0/BITWISE.md).
 

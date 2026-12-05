@@ -1,11 +1,10 @@
 # State Of Project
 
-Current metadata (2026-11-02): `1.0.0-alpha.1`, channel `dev`, by maintainer
-request for `NolQuDev/NolQu-L`.
+Current development version is `1.0.0-alpha.2` on channel `dev`.
+[Alpha 2 scope and known limits](../releases/1.0.0-alpha.2.md).
 [Alpha 1 was published](https://github.com/NolQuDev/NolQu-L/releases/tag/v1.0.0-alpha.1)
 on 2026-10-29. Older version strings and test counts below describe their
-historical checkpoints. This status correction performs no new release or
-bootstrap promotion.
+historical checkpoints.
 
 ## NolQu-L Today
 

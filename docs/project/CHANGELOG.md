@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased repository maintenance
+## 1.0.0-alpha.2 - 2026-12-05
+
+Second development Alpha for x86_64 Linux. Upgrade the canonical Core
+frontend and backend together to use the C0.40 features below. The ordinary
+i64 ABI and the default R0 backend are compatible with Alpha 1. The optional
+Termux bundle supports bounded host evaluation. [Downloads, usage and known limits](../releases/1.0.0-alpha.2.md)
 
 ### Tooling
 
@@ -11,8 +16,6 @@
   such as `NolQu-L 1.0.0 alpha.1`. GitHub storage filenames use periods for
   spaces. Preserve original published assets and checksums during the initial
   naming transition; provide separate named downloads and checksum metadata.
-
-## Unreleased
 
 ### Validation
 
