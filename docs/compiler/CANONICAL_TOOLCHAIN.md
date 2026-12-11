@@ -1,8 +1,7 @@
 # Canonical Toolchain Access
 
-Current metadata (2026-10-27): `1.0.0-alpha.1`, channel `dev`, by maintainer
-request for `NolQuDev/NolQu-L`. Older version strings in checkpoint evidence
-below describe those historical runs; no release or bootstrap promotion occurs.
+The current development version is `1.0.0-alpha.2` on channel `dev`.
+Version strings in the checkpoint evidence below identify the runs that produced it.
 
 The experimental C0.40 frontend/backend can be selected through the existing
 `nqlc`, `nql`, installed commands and MCP tools. Default source behavior remains

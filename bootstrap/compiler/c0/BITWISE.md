@@ -2,8 +2,8 @@
 
 Status: PROPOSED, unnumbered experimental implementation contract for `&`, `^`,
 `|` and prefix `~`. Qualification requires the exact-pair gates below; source
-presence is not a passing gate or an accepted RFC. Public
-version remains `1.0.0-alpha.1`, Dev remains Alpha, and no release is implied.
+presence is not a passing gate or an accepted RFC. The C0.35 checkpoint used
+`1.0.0-alpha.1` on channel `dev`.
 [UNARY_NEGATION.md](UNARY_NEGATION.md) and earlier component contracts retain
 their historical scope. Full Compiler, formal self-hosting and Verified nqlc
 remain NOT IMPLEMENTED.

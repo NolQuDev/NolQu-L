@@ -65,7 +65,7 @@ independent frontend/backend proofs. Existing syntax, NQAF layouts, ABI and
 legacy corpus bytes are preserved; newly accepted streams require the C0.33
 backend. Both actual B/C component pairs include the new return-flow oracle.
 
-Public VERSION/CHANNEL are `1.0.0-alpha.1`/`dev`. The historical eleven-gate Linux baseline
+Public VERSION/CHANNEL are `1.0.0-alpha.2`/`dev`. The historical eleven-gate Linux baseline
 at `4593b5364bac59d2a04b98e5369da5f626381e2c` includes the full main and MCP
 suites; see the [retained CI run](https://github.com/NolQuDev/NolQu-L/actions/runs/41028673403).
 Host-wrapper qualification repairs preserve canonical compiler source/seed

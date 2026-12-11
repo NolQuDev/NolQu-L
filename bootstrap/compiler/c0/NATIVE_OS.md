@@ -4,9 +4,9 @@ C0.32 introduced the native contract below. Current experimental C0.33 preserves
 it and adds [structural return analysis](RETURN_FLOW.md). C0.32 adds
 lexically checked `unsafe` blocks, process arguments and a raw Linux x86_64
 syscall interface to the existing direct-ELF pipeline. The monolithic
-[`compiler.nq`](compiler.nq) / `c0.seed` remains C0.25. Current public metadata
-is `VERSION=1.0.0-alpha.1`, `CHANNEL=dev`; the original C0.32 checkpoint below
-used `1.0.2a1`. Neither value identifies a new compiler generation.
+[`compiler.nq`](compiler.nq) / `c0.seed` remains C0.25. Alpha 1 shipped this
+interface with `VERSION=1.0.0-alpha.1` and `CHANNEL=dev`. The original C0.32
+checkpoint below used `1.0.2a1`.
 
 The syntax, backend and runtime have scoped passing tests and independent
 Task 1/2/3/4 source review. Actual complete-source generations, public integration,

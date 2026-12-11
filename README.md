@@ -1,4 +1,4 @@
-# NolQu-L 1.0.0-alpha.1
+# NolQu-L 1.0.0-alpha.2
 
 **NolQu-L** is the short form of **NolQu-Lang**. The **L** already means
 **Language**; neither name takes an additional Language suffix.
@@ -21,10 +21,11 @@ Machine-Level Foundation -> Stage 0 -> Bootstrap Compiler -> Core Compiler
 -> Full Compiler (`nqlc`) -> Self-Hosting `nqlc` -> Verified `nqlc`
 ```
 
-Version `1.0.0-alpha.1` is the current development alpha label, selected for the
-NolQu-L repository on 2026-10-27. Earlier version labels remain historical;
-this naming reset is not a semantic-version upgrade from those labels. Current
-implemented capabilities include:
+Version `1.0.0-alpha.2` packages the experimental C0.40 Core components for
+x86_64 Linux. The [Alpha 2 notes](docs/releases/1.0.0-alpha.2.md) cover the
+upgrade from Alpha 1, archive verification and Native Termux host limits.
+
+Implemented capabilities include:
 
 - small command-line programs
 - the tested Reference Compiler R0 and its NASM output path
@@ -117,7 +118,7 @@ for supported syntax, project/install/MCP workflows and remaining integration ga
 
 Current metadata:
 
-- version: `1.0.0-alpha.1`
+- version: `1.0.0-alpha.2`
 - channel: `dev`
 
 ## Requirements

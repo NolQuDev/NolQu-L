@@ -2,7 +2,7 @@
 
 Status: PROPOSED, unnumbered experimental implementation contract. Qualification
 requires the exact-pair gates below; this is not an accepted RFC or a stable
-language promise. Public version remains `1.0.0-alpha.1`, channel `dev`.
+language promise. The C0.37 checkpoint used `1.0.0-alpha.1` on channel `dev`.
 Full Compiler, formal self-hosting and Verified nqlc remain NOT IMPLEMENTED.
 
 ## Semantics And Precedence

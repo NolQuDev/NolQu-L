@@ -3,7 +3,7 @@
 Implementation maturity: EXPERIMENTAL. This unnumbered design record remains
 PROPOSED; no formal RFC acceptance is claimed. Fresh exact-pair and platform
 qualification below is required; this is not a stable language
-promise or release. Public version stays `1.0.0-alpha.1`, channel `dev`.
+promise or release. The C0.38 checkpoint used `1.0.0-alpha.1` on channel `dev`.
 Full Compiler, formal self-hosting and Verified nqlc remain NOT IMPLEMENTED.
 
 ## Semantics And Precedence

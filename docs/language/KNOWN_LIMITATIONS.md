@@ -3,7 +3,7 @@
 ## Project State
 
 NolQu-L is an active Alpha development project. The public version is
-`1.0.0-alpha.1`, channel `dev`. Stable has not been initialized as a release
+`1.0.0-alpha.2`, channel `dev`. Stable has not been initialized as a release
 line. Older version strings describe historical checkpoints, not current maturity.
 
 ## Language Limitations

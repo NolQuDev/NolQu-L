@@ -195,10 +195,11 @@ class AlphaReleaseTests(unittest.TestCase):
     def publication_fixture(self, directory):
         root = Path(directory) / 'source'
         root.mkdir()
+        version = (ROOT / 'VERSION').read_text().strip()
         names = ['VERSION', 'CHANNEL', 'LICENSE', 'tools/nql_android_smoke.py',
                  'tools/check_publication.py', 'tests/security/bounded_runner.py',
                  'tests/security/differential_oracle.py', 'examples/canonical/native_cat.nql',
-                 'docs/releases/1.0.0-alpha.1.md']
+                 f'docs/releases/{version}.md']
         for role in ('b0', 'c0-frontend', 'c0-backend'):
             base = 'b0' if role == 'b0' else 'c0'
             names.extend('bootstrap/compiler/' + base + '/x86_64-linux/' + role + suffix
@@ -326,6 +327,10 @@ class AlphaReleaseTests(unittest.TestCase):
             self.assertTrue(api.published)
             self.assertTrue(api.release['prerelease'])
             self.assertEqual(api.release['make_latest'], 'false')
+            version = (ROOT / 'VERSION').read_text().strip()
+            self.assertEqual(api.release['tag_name'], 'v' + version)
+            notes = (ROOT / 'docs/releases' / (version + '.md')).read_text()
+            self.assertTrue(api.release['body'].startswith(notes + '\n\nSource revision:'))
             receipt = json.loads((output / 'nolqu-l-alpha-assets/PUBLICATION.json').read_text())
             self.assertEqual(len(receipt['assets']), 6)
             self.assertEqual(api.mutations[0][0:2], ('POST', 'git/refs'))
