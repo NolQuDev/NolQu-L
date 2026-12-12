@@ -118,8 +118,12 @@ pointer authority, establish an OS sandbox, or promise resource cleanup.
 
 ## NQAF/13 And Validation Boundary
 
-Actual bang spelling or a bottom result annotation selects NQAF/13, dialect12,
-runtime profile0/1. Header and record size stay32 bytes with u32 spans and IDs.
+The prefix operator `!` or a `-> !` result annotation selects NQAF/13
+(dialect12, runtime profile0/1) for the entire compilation unit. The tokens
+`not` and `!=` and the contents of comments and byte literals do not select
+/13. The [language guide](../../../docs/language/LANGUAGE.md#using--in-canonical-core)
+shows how this affects return checking. The header and each record occupy
+32 bytes. Spans and IDs use u32.
 Source using neither retains its earlier format choice and compatibility
 behavior. A stream at version13 may also contain the existing static-byte and
 operator nodes. Earlier version rules remain unchanged.

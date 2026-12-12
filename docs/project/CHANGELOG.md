@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Explain when changing `!` to `not` selects an earlier return checker.
+  Cover the spelling change in a cached canonical project, including the
+  diagnostic from `nql run` and preservation of the last working executable.
+  [Examples in the language guide](../language/LANGUAGE.md#using--in-canonical-core)
+
 ## 1.0.0-alpha.2 - 2026-12-05
 
 Second development Alpha for x86_64 Linux. Upgrade the canonical Core
