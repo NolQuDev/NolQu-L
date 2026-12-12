@@ -199,8 +199,15 @@ class NeverTests(unittest.TestCase):
         bottom = b"fn stop() -> ! {\n    return 7\n}\nfn main() { return 0 }\n"
         result = self.reject(bottom, profile=profile)
         self.assertEqual(result.stderr,
-                         b"input:2:5: error[C0B-013]: invalid bottom contract; "
-                         b"verify signature and nonreturning paths\n")
+                         b"input:2:5: error[C0B-013]: return expression has type i64 "
+                         b"in a -> ! function\n")
+
+        fallthrough = (b"fn stop(x) -> ! {\n    if !x { stop(0) }\n}\n"
+                       b"fn main() { return 0 }\n")
+        result = self.reject(fallthrough, profile=profile)
+        self.assertEqual(result.stderr,
+                         b"input:3:1: error[C0B-013]: a -> ! function may reach "
+                         b"its closing brace\n")
 
     def test_strict_bottom_composition(self):
         for expression in [b'halt()+1',b'1+halt()',b'-halt()',b'~halt()',
@@ -405,7 +412,8 @@ class NeverTests(unittest.TestCase):
             rejected=run_native(self.backend,wire)
             self.assertEqual(rejected.returncode,1,rejected.stderr)
             self.assertEqual(rejected.stdout,b'')
-            self.assertIn(b'error[C0B-013]:',rejected.stderr)
+            self.assertIn(b'error[C0B-013]: invalid bottom contract; '
+                          b'verify signature and nonreturning paths\n', rejected.stderr)
             for comment in (b'#',b'//'):
                 for comment_source in (b'fn'+comment+b' bad X\nmain()->!{main()}',
                                        b'fn main()->'+comment+b' bad X\n!{main()}'):

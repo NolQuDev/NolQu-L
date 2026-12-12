@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Distinguish an `i64` return expression from a possible fallthrough in
+  canonical `-> !` functions. Both use `C0B-013`. The first points to
+  `return` and the second points to the closing brace.
+  [C0.40 return diagnostics](../../bootstrap/compiler/c0/NEVER.md#nqaf13-and-validation-boundary)
 - Explain when changing `!` to `not` selects an earlier return checker.
   Cover the spelling change in a cached canonical project, including the
   diagnostic from `nql run` and preservation of the last working executable.

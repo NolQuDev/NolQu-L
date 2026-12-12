@@ -1281,7 +1281,6 @@ fn main() {
     next = 0
     start = 0
     while ok * (byte_load(4) == 13) * (pos <= nodes) {
-        error = 13
         index = 32 + got + (pos - 1) * 32
         kind = byte_load(index)
         left = byte_load(index + 12) + 256 * byte_load(index + 12 + 1) + 65536 * byte_load(index + 12 + 2) + 16777216 * byte_load(index + 12 + 3)
@@ -1365,9 +1364,9 @@ fn main() {
         byte_store(index, ch * left)
         active = kind == 41
         temp = byte_load(8257535 + next)
-        # An ordinary function can fail this final check only by falling through.
-        # Internal selector 14 retains public code C0B-013 and the closing span.
-        error = 13 + active * (temp == 0)
+        # This pass can fail at an inhabited return (15) or the closing brace.
+        # At the brace the enclosing function determines the message: i64 (14), bottom (16).
+        error = 15 * (active == 0) + (14 + 2 * (temp != 0)) * active
         ok = ok * ((active == 0) + active * (byte_load(6815744) == 0) * ((temp == 0) + (temp != 0) * (byte_load(6815745) == 0)))
         pos = pos + 1
     }
@@ -4886,12 +4885,14 @@ fn main() {
         pos = pos + 1
     }
 
-    # Both C0B-013 messages use the same scratch and first two little-endian words.
+    # C0B-013 messages share their scratch and first two little-endian words.
     # 13: invalid bottom contract; verify signature and nonreturning paths
     # 14: function may reach its end without returning an i64
+    # 15: return expression has type i64 in a -> ! function
+    # 16: a -> ! function may reach its closing brace
     pos = 0
     temp = 0
-    length = 83 * (error == 13) + 70 * (error == 14)
+    length = 83 * (error == 13) + 70 * (error == 14) + 68 * (error == 15) + 62 * (error == 16)
     while (ok == 0) * (pos < length) {
         index = pos / 8
         ch = 6589451742132641850 * (index == 0) + 6715765552327045187 * (index == 1)
@@ -4899,6 +4900,10 @@ fn main() {
         ch = ch + (error == 13) * (8386105371570413689 * (index == 6) + 2334111870319161973 * (index == 7) + 8247626271659290478 * (index == 8) + 8386107265617127790 * (index == 9) + 684904 * (index == 10))
         ch = ch + (error == 14) * (7598807797348048954 * (index == 2) + 8223706378928156271 * (index == 3) + 8319389999571362149 * (index == 4) + 8388366761961874720 * (index == 5))
         ch = ch + (error == 14) * (8387235364765790056 * (index == 6) + 6998707544846660213 * (index == 7) + 11219367436398 * (index == 8))
+        ch = ch + (error == 15) * (7958552634295722042 * (index == 2) + 8319104478871053600 * (index == 3) + 2338319731384020841 * (index == 4) + 3762310126576367988 * (index == 5))
+        ch = ch + (error == 15) * (4480272805831534880 * (index == 6) + 8386668381597606176 * (index == 7) + 175009641 * (index == 8))
+        ch = ch + (error == 16) * (2386976166044049466 * (index == 2) + 8028075781168391712 * (index == 3) + 7309940850873409646 * (index == 4) + 2338340626399519585 * (index == 5))
+        ch = ch + (error == 16) * (2334956331002195043 * (index == 6) + 11430575305314 * (index == 7))
         active = pos - (pos / 8) * 8 == 0
         temp = temp * (active == 0) + ch * active
         byte_store(6826000 + pos, temp)
@@ -4937,7 +4942,7 @@ fn main() {
         pos = pos - 1
     }
     error_write(pos + 1, (6825268 - pos) * (ok == 0))
-    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * ((error == 13) + (error == 14))
+    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * (13 <= error) * (error <= 16)
     length = length + byte_load(6825136 + error) * (error < 10) + 92 * (error == 10) + 86 * (error == 11) + 83 * (error == 12)
     error_write(index, length * (ok == 0))
     return ok == 0

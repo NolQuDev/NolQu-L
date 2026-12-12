@@ -82,8 +82,12 @@ All names, argument counts, operand types and native permission boundaries
 are checked, including later or unreachable source. A bottom argument prevents
 the enclosing call from executing and cannot hide a bad type in another
 argument. A bottom left operand of `and`/`or` prevents both continuations.
-Bottom on the right alone leaves a reachable normalized i64 short-circuit
-result. The compiler must never load a missing RHS result on a diverging path.
+With an i64 on the left and bottom on the right, the checker assigns the
+logical expression type i64. At runtime, a short-circuit produces 0 for
+`and` or 1 for `or`. Taking the right operand diverges before the operator
+can produce a value. Generated code must never load a result from that
+operand on the diverging path. For example, `!0 and stop()` always calls a
+bottom-returning `stop`, even though the logical expression has type i64.
 
 The backend independently tracks normal continuation, inhabited return and
 divergence. Sequences propagate later edges only from normal predecessors.
@@ -158,8 +162,12 @@ failure produces no AST or ELF at the failing stage.
 
 For an unannotated function in /13, a possible path to the closing brace
 produces `C0B-013` at that brace with the message
-`function may reach its end without returning an i64`. An explicit `-> !`
-uses the bottom-contract diagnostic. For example, `fn main(){if !0{return 1}}`
+`function may reach its end without returning an i64`. In a function
+declared `-> !`, an i64 return expression receives `C0B-013` at the
+`return` keyword. A possible fallthrough receives the same code at the
+closing brace, with a message identifying that path. Signature
+correspondence failures retain the general bottom-contract diagnostic.
+For example, `fn main(){if !0{return 1}}`
 returns 1. With `if !1`, the same body may reach the closing brace and
 receives `C0B-013`. A parameter in `if !x` also leaves a possible false edge.
 Using only `not` in `fn main(){if not 0{return 1}}` selects the older format

@@ -218,16 +218,19 @@ class CanonicalCliTests(unittest.TestCase):
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
         cases = (
             ("fn first() { return !0 }\nfn stop() -> ! {\n}\nfn main() { return 0 }\n",
-             b"invalid bottom contract; verify signature and nonreturning paths"),
+             1, b"a -> ! function may reach its closing brace"),
             ("fn stop() -> ! { stop() }\nfn value() {\n}\nfn main() { return 0 }\n",
-             b"function may reach its end without returning an i64"),
+             1, b"function may reach its end without returning an i64"),
+            ("fn stop() -> ! { stop() }\nfn route() -> ! {\n"
+             "    return !0 and stop()\n}\nfn main() { return 0 }\n",
+             5, b"return expression has type i64 in a -> ! function"),
         )
-        for source, message in cases:
+        for source, column, message in cases:
             self.source.write_text(source)
             for flags in ((), ("--compiler-profile",)):
                 with self.subTest(source=source, flags=flags):
                     checked = self.cli(*flags, "--check", self.source)
-                    location = f"{self.source}:3:1: error[C0B-013]: ".encode()
+                    location = f"{self.source}:3:{column}: error[C0B-013]: ".encode()
                     self.assertEqual((checked.returncode, checked.stdout, checked.stderr),
                                      (1, b"", location + message + b"\n"))
 

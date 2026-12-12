@@ -197,6 +197,14 @@ is false, so the function needs a result on the path past the conditional.
 Both branches still undergo type, name and permission checks. A call in a
 guard runs with its usual effects.
 
+When `stop()` is declared `-> !`, the expression `!0 and stop()` always
+calls it. C0.40 still gives the `and` expression type `i64`, so writing
+`return !0 and stop()` inside another `-> !` function reports `C0B-013`
+at `return`. Write `stop()` directly when the call is unconditional.
+For a conditional call, account for every path where the condition is
+false. The diagnostic at a closing brace means execution could reach
+the end of the function.
+
 The choice between `!` and `not` can matter when a function ends at an
 `if`. A prefix `!` or a result declaration `-> !` selects NQAF/13 for
 the whole source file. Compare these three files independently.
