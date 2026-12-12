@@ -6,6 +6,9 @@
   Cover the spelling change in a cached canonical project, including the
   diagnostic from `nql run` and preservation of the last working executable.
   [Examples in the language guide](../language/LANGUAGE.md#using--in-canonical-core)
+- Document the measured x86_64 code sizes for `!!x` and `x != 0`, including
+  the effect of format selection on a complete two-function executable.
+  [C0.40 normalization costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 
 ## 1.0.0-alpha.2 - 2026-12-05
 

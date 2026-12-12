@@ -232,6 +232,38 @@ frame4096/512slots, arity6, active-call/block depth64 and the existing runtime
 arena profiles. B0, the C0.25 emitter, bounded successor and bootstrap topology
 are unchanged. Python/QEMU/shell remain host test/orchestration tools.
 
+### Cost of testing and normalizing an i64
+
+The following two-function program targets x86_64 Linux. To reproduce each
+row, replace the return expression in `norm` and compile with
+`./nqlc --backend canonical probe.nql -o probe`.
+
+```text
+fn norm(x) { return !!x }
+fn main() { return norm(256) }
+```
+
+The identity function occupies 47 bytes and 11 instructions from entry through
+`ret`. The two delta columns measure the additional code inside `norm`.
+The last two columns describe the entire program with the default profile.
+
+| Expression | Extra bytes | Extra instructions | NQAF version | ELF bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `x` | 0 | 0 | 3 | 24,588 |
+| `!x` | 23 | 5 | 13 | 6,309,452 |
+| `not x` | 23 | 5 | 9 | 6,309,452 |
+| `!!x` | 46 | 10 | 13 | 6,309,452 |
+| `not not x` | 46 | 10 | 9 | 6,309,452 |
+| `x != 0` | 48 | 8 | 3 | 24,588 |
+
+`!!x` emits two full-width zero tests. `x != 0` loads a literal zero and
+compares it with the argument. Adding `fn idle() -> ! { while 1 {} }` on a
+third line selects NQAF/13 throughout. All six executables then occupy
+6,309,463 bytes with either runtime profile, and the per-function deltas
+stay the same. The shared runtime layout accounts for the large difference
+in file size when the source selects an earlier format. These counts measure
+static code size. Execution time requires a separate benchmark.
+
 ## Threat Model And Required Evidence
 
 Untrusted source and NQAF cross into compiler memory and executable output
