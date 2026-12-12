@@ -196,6 +196,20 @@ In NQAF/13 the same literal rule applies to `if`. A function ending with
 is false, so the function needs a result on the path past the conditional.
 Both branches still undergo type, name and permission checks. A call in a
 guard runs with its usual effects.
+
+The choice between `!` and `not` can matter when a function ends at an
+`if`. A prefix `!` or a result declaration `-> !` selects NQAF/13 for
+the whole source file. Compare these three files independently.
+
+| Complete source | Canonical compiler result |
+| --- | --- |
+| `fn main() { if !0 { return 23 } }` | The C0.40 return checker proves the guard is true. The program exits with status 23. |
+| `fn main() { if not 0 { return 23 } }` | The earlier format applies its existing return rule. Compilation stops at the closing brace with `C0P-004`. |
+| `fn main() { if not 0 { return 23 } return 0 }` | The explicit fallback supplies a return on both paths. The program exits with status 23. |
+
+In a file that already uses `-> !`, the C0.40 checker also proves the
+`not 0` guard. The existing `!=` operator and exclamation marks in
+comments or byte literals do not select NQAF/13.
 [Core type and machine contract](../../bootstrap/compiler/c0/NEVER.md)
 
 The status-byte example reads one byte and compares bits 0 and 7. Normalization
