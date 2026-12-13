@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Emit one 64-bit truth test for a chain of `!` and `not` in canonical
+  NQAF/13. For `!!x` the x86_64 sequence shrinks from 46 bytes to 23.
+  Earlier formats keep their existing machine code.
+  [Code size and evaluation order](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 - Point to a misplaced `!` after an expression and show the spellings for
   negation and inequality in the canonical parser's `C0P-007` diagnostic.
   Require the token boundary test in both generation reports and verify

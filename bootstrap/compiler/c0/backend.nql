@@ -1601,16 +1601,18 @@ fn main() {
     # Loads precede mutation: subtraction/division keep LHS in rax, RHS in rcx.
     pos = 1
     count = 220 + 18 * (3 <= byte_load(6820042))
+    # During emission start tracks odd NOT parity across adjacent records.
+    start = 0
     byte_store(6819944, 0)
     while ok * (pos <= nodes) {
         error = 7
         index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        byte_store(6819840, start)
-        byte_store(6819840 + 1, (start) / 256)
-        byte_store(6819840 + 2, (start) / 65536)
-        byte_store(6819840 + 3, (start) / 16777216)
+        temp = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        byte_store(6819840, temp)
+        byte_store(6819840 + 1, temp / 256)
+        byte_store(6819840 + 2, temp / 65536)
+        byte_store(6819840 + 3, temp / 16777216)
         left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
         right = (byte_load(index + 8 * byte_load(6820043)) + 256 * byte_load(index + 8 * byte_load(6820043) + 1) + (65536 * byte_load(index + 8 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 8 * byte_load(6820043) + 3)) * byte_load(6820040))
         byte_store(6819860, (kind == 4) * (byte_load(2363391 + pos) == 0))
@@ -1637,6 +1639,14 @@ fn main() {
         index = (8191999 + right) * (right != 0) + 8384640 * (right == 0)
         next = byte_load(index) == 3
         active = active + ((kind == 30) + (kind == 31)) * next + ((kind == 52) + (kind == 53)) * next
+        # In /13 each NOT owns the preceding root and reuses its slot.
+        # Defer the value operation to the outermost NOT, retaining every
+        # subtree start for loop edges. Earlier versions emit each NOT.
+        temp = (kind == 54) * (byte_load(4) == 13)
+        start = (kind == 54) - temp * start
+        # Only a /13 NOT looks ahead. The final kind 33 reads itself.
+        index = got + (pos + temp) * byte_load(6820041)
+        active = active + temp * (byte_load(index) == 54)
         byte_store(6820170, active != 0)
         index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * (left != 0) + 8384640 * (left == 0)
         active = byte_load(index) == 5
@@ -1984,15 +1994,15 @@ fn main() {
         byte_store(index + 8, 182)
         byte_store(index + 9, 192)
 
-        # Logical joins evaluate only the selected RHS. NOT always evaluates
-        # its single operand. movzx eax,al normalizes the full i64 result.
+        # TEST rax,rax once. SETE for odd NOT parity, SETNE for even
+        # parity or a logical join. MOVZX eax,al normalizes the full i64.
         active = (52 <= kind) * (kind <= 54) * ok * (byte_load(6820170) == 0)
         index = (8388608 + count + 7) * active + 8384512 * (active == 0)
         byte_store(index, 72)
         byte_store(index + 1, 133)
         byte_store(index + 2, 192)
         byte_store(index + 3, 15)
-        byte_store(index + 4, 149 - (kind == 54))
+        byte_store(index + 4, 149 - start)
         byte_store(index + 5, 192)
         byte_store(index + 6, 15)
         byte_store(index + 7, 182)

@@ -197,9 +197,9 @@ No unchecked optimizer `unreachable` promise is introduced.
 
 The shared bottom handler is at file0x600c00, its suffix at0x600c80 and the
 main guard stub at0x600d00, within existing shared-runtime padding. Mapped-arena
-paths preserve the R14 arena base and existing controlled cleanup. Prefix
-logical bang uses the existing23-byte NOT emission for inhabited input;
-bottom input emits only its reached child effects. Existing shared-runtime
+paths preserve the R14 arena base and existing controlled cleanup. In NQAF/13
+a chain of logical prefixes on an i64 uses a single 23-byte sequence.
+Bottom input emits only its reached child effects. Existing shared-runtime
 layout also makes small /13 programs roughly6MiB, even without stream I/O.
 Measured `fn main(){return !0}` emits6,309,440 bytes and recursive
 `fn main()->!{main()}` emits6,309,463 bytes under profile0. Bottom's lack of
@@ -265,17 +265,38 @@ The last two columns describe the entire program with the default profile.
 | `x` | 0 | 0 | 3 | 24,588 |
 | `!x` | 23 | 5 | 13 | 6,309,452 |
 | `not x` | 23 | 5 | 9 | 6,309,452 |
-| `!!x` | 46 | 10 | 13 | 6,309,452 |
+| `!!x` | 23 | 5 | 13 | 6,309,452 |
 | `not not x` | 46 | 10 | 9 | 6,309,452 |
 | `x != 0` | 48 | 8 | 3 | 24,588 |
 
-`!!x` emits two full-width zero tests. `x != 0` loads a literal zero and
-compares it with the argument. Adding `fn idle() -> ! { while 1 {} }` on a
-third line selects NQAF/13 throughout. All six executables then occupy
-6,309,463 bytes with either runtime profile, and the per-function deltas
-stay the same. The shared runtime layout accounts for the large difference
-in file size when the source selects an earlier format. These counts measure
-static code size. Execution time requires a separate benchmark.
+The previous `!!x` sequence cost 46 bytes and 10 instructions. In NQAF/13
+the backend loads the operand once, tests all 64 bits, uses SETE for an odd
+number of negations or SETNE for an even number, zero-extends AL and stores
+the normalized result. An even chain still needs a test, since `!!256` is 1.
+`x != 0` loads a literal zero and compares it with the argument.
+
+Adding `fn idle() -> ! { while 1 {} }` on a third line selects NQAF/13
+throughout. In that unit `not not x` also costs 23 bytes and 5 instructions.
+The other function deltas stay the same. All six executables then occupy
+6,309,463 bytes with either runtime profile. The fixed shared runtime layout
+absorbs the savings in function size as padding in these examples. Execution
+time requires a separate benchmark.
+
+### Why a chain can share one test
+
+After type and flow checks, a kind 54 node owns the immediately preceding
+expression root and uses its frame slot. Consecutive kind 54 records therefore
+form one unary chain even with grouping or mixed `!` and `not` spellings.
+One existing scalar tracks parity. Only the outermost node emits the value
+operation. A different kind resets parity. The validated final record is
+kind 33, so looking one record ahead from a kind 54 node stays in bounds.
+
+Each node keeps its original subtree start for loop back-edges. The outer
+root still supplies any short-circuit guard. Operand evaluation, faults and
+bottom transfers retain their original order. Wire records and type checks
+remain intact. Earlier formats keep their original per-node code. Rebuild
+the backend seed and its digest together with the backend source. To restore
+the previous emission, revert this change with its tests and cost table.
 
 ## Threat Model And Required Evidence
 
@@ -295,6 +316,7 @@ native authority and false artifact/proof promotion.
 | NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract`, `test_bang_token_boundaries` and producer/consumer missing-input, selector and false-success controls |
 | NB08 literal loop guards select their reachable edge and skipped bodies remain checked | `test_literal_loop_proof_and_ordinary_never_identifier`, `test_flow_summaries_include_conditional_divergence` and `test_generation_never_and_bang_contract` in both profiles |
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
+| NB10 a logical chain evaluates its operand once and preserves all 64 input bits for the truth test | `check_logical_prefix_chains` in `test_generation_never_and_bang_contract` checks exact machine bytes, legacy /9, loop visits, short-circuit effects and a skipped type error. `test_strict_bottom_composition` covers `!!halt()`. |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.

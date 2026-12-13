@@ -187,6 +187,12 @@ negation or `!!x` to normalize an integer. To compare two values, write
 `x != y` with adjacent punctuation. In `x!==y`, the lexer consumes `!=`
 first, so the extra `=` receives the missing-operand diagnostic `C0P-006`.
 
+In NQAF/13, a chain such as `!!x` or `!not x` uses one full-width truth
+test. The operand still runs once. For example, `!!write("ok")` writes
+two bytes once and returns 1 on success. Earlier formats keep their
+original code for `not not x`.
+[Machine costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
+
 A call to `idle()` produces no value. In `1 or idle()`, short-circuit evaluation
 returns `1` without making the call. A body declared `-> !` that can fall through
 or explicitly returns an `i64` receives `C0B-013`. In the same NQAF/13 unit,

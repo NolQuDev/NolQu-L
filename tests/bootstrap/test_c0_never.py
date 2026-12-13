@@ -211,7 +211,7 @@ class NeverTests(unittest.TestCase):
 
     def test_strict_bottom_composition(self):
         for expression in [b'halt()+1',b'1+halt()',b'-halt()',b'~halt()',
-                           b'not halt()',b'write(halt())',b'f(1,halt())']:
+                           b'not halt()',b'!!halt()',b'write(halt())',b'f(1,halt())']:
             for profile in (0,1):
                 self.depth_fault(b'fn halt()->!{halt()}fn f(a,b){return a+b}'
                                  b'fn main(){return '+expression+b'}',profile)
@@ -542,6 +542,7 @@ class NeverTests(unittest.TestCase):
 
     def test_generation_never_and_bang_contract(self):
         for profile in (0,1):
+            self.check_logical_prefix_chains(profile)
             self.check_literal_if_flow(profile)
             self.check_negated_literal_loop(profile)
             self.check_return_diagnostic_for_signature(profile)
@@ -564,6 +565,42 @@ class NeverTests(unittest.TestCase):
             self.check_shift_faults_with_bang(profile)
         self.test_bottom_main_fallthrough_guard()
         self.test_comment_and_quoted_headers_cannot_supply_a_contract()
+
+    def check_logical_prefix_chains(self, profile):
+        # Derive main from the entry CALL. Check through RET so an extra test
+        # or a truncated operand cannot hide behind a correct exit status.
+        load = bytes.fromhex('488b85f8ffffff')
+        store = bytes.fromhex('488985f8ffffff')
+        zero = load + bytes.fromhex('4885c0 0f94c0 0fb6c0') + store
+        nonzero = load + bytes.fromhex('4885c0 0f95c0 0fb6c0') + store
+        prologue = bytes.fromhex('554889e54881ec0010000041ffc7')
+        literal = bytes.fromhex('48b8') + struct.pack('<q', 1 << 32) + store
+        tail = load + bytes.fromhex('41ffcfc9c3')
+        for prefix, version, code, want in (
+                (b'!!', 13, nonzero, 1), (b'!not !', 13, zero, 0),
+                (b'!' * 256, 13, nonzero, 1), (b'not not ', 9, zero + zero, 1)):
+            with self.subTest(prefix=prefix, profile=profile):
+                source = b'fn main(){return ' + prefix + b'4294967296}'
+                wire = run_native(self.frontend, encode_profile_source(source) if profile else source)
+                self.assertEqual((wire.returncode, wire.stderr, wire.stdout[4]), (0, b'', version))
+                image = run_native(self.backend, wire.stdout)
+                self.assertEqual((image.returncode, image.stderr), (0, b''))
+                entry = struct.unpack_from('<Q', image.stdout, 24)[0] - 0x400000
+                call = image.stdout.index(bytes.fromhex('4531ffe8'), entry, entry + 62) + 3
+                main = call + 5 + struct.unpack_from('<i', image.stdout, call + 1)[0]
+                body = prologue + literal + code + tail
+                self.assertEqual(image.stdout[main:main + len(body)], body)
+                result = self.execute(image.stdout)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (want, b'', b''))
+
+        # Re-evaluate the loop operand once per visit, preserve both branch
+        # directions and keep the skipped bottom call out of the result path.
+        source = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                  b'fn main(){let n=2 while !!tap(n){n=n-1}'
+                  b' return !!(!!tap(0) or !!!tap(0)) or !!halt()}')
+        result = self.execute(self.compile(source, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'TTTTT', b''))
+        self.reject(b'fn main(){return 1 or !!"bad"}', b'C0B-012', profile)
 
     def check_literal_if_flow(self, profile):
         programs = (
