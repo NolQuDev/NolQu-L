@@ -191,6 +191,12 @@ In NQAF/13, a chain such as `!!x` or `!not x` uses one full-width truth
 test. The operand still runs once. For example, `!!write("ok")` writes
 two bytes once and returns 1 on success. Earlier formats keep their
 original code for `not not x`.
+
+Use parentheses to negate a comparison. With `a = 2` and `b = 1`,
+`!(a != b)` gives 0, while `!a != b` compares 0 with 1 and gives 1.
+In NQAF/13 the compiler emits `!(a < b)` as `a >= b` and `!!(a < b)` as
+`a < b`. Both operands still run once, left to right, when both return.
+[Negating a comparison](../../bootstrap/compiler/c0/NEVER.md#negating-a-comparison) ·
 [Machine costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 
 A call to `idle()` produces no value. In `1 or idle()`, short-circuit evaluation

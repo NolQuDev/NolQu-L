@@ -543,6 +543,7 @@ class NeverTests(unittest.TestCase):
     def test_generation_never_and_bang_contract(self):
         for profile in (0,1):
             self.check_logical_prefix_chains(profile)
+            self.check_negated_comparisons(profile)
             self.check_literal_if_flow(profile)
             self.check_negated_literal_loop(profile)
             self.check_return_diagnostic_for_signature(profile)
@@ -601,6 +602,57 @@ class NeverTests(unittest.TestCase):
         result = self.execute(self.compile(source, profile))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'TTTTT', b''))
         self.reject(b'fn main(){return 1 or !!"bad"}', b'C0B-012', profile)
+
+    def check_negated_comparisons(self, profile):
+        # Compare all six signed predicates and both prefix parities with
+        # their direct spellings. Keep the same /13 unit and fault locations.
+        pairs = [(-2**63, 2**63 - 1), (2**32, 2**32), (2**63 - 1, -2**63)]
+        expected = bytes(bit for a, b in pairs
+                         for value in (a < b, a <= b, a > b, a >= b, a == b, a != b)
+                         for bit in (not value, value))
+        calls = ' '.join(f'record({a},{b})' for a, b in pairs)
+        source = 'fn idle()->!{idle()}fn record(a,b){'
+        direct = source
+        for i, (op, inverse) in enumerate((('<', '>='), ('<=', '>'), ('>', '<='),
+                                            ('>=', '<'), ('==', '!='), ('!=', '=='))):
+            for j, (prefix, want) in enumerate((('!', inverse), ('!not ', op))):
+                expression = f'{prefix}(a{op}b)'
+                predicate = f'a{want}b'.ljust(len(expression))
+                source += f'byte_store({2*i+j},{expression})'
+                direct += f'byte_store({2*i+j},{predicate})'
+        tail = 'return output_write(0,12)}fn main(){' + calls + 'return 0}'
+        image = self.compile((source + tail).encode(), profile)
+        result = self.execute(image)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, b''))
+        self.assertTrue(image == self.compile((direct + tail).encode(), profile),
+                        'negated comparison differs from its direct predicate')
+
+        # Loop back-edges must include both operands. The outer NOT owns
+        # the short-circuit exit even when it emits no instructions.
+        loop = (b'fn left(x){write("L")return x}fn right(){write("R")return 0}'
+                b'fn halt()->!{halt()}fn main(){let n=2 '
+                b'while !(left(n)<=right()){n=n-1}'
+                b'return !!!(left(n)!=right()) or halt()}')
+        result = self.execute(self.compile(loop, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'LR'*4, b''))
+        # A bitwise operation breaks the chain. The NOT in !a!=b belongs to a.
+        reset = b'fn main(){let a=2 let b=1 return 2*!(~(a==b)) + (!a!=b)}'
+        result = self.execute(self.compile(reset, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'', b''))
+        self.depth_fault(b'fn halt()->!{halt()}fn main(){return !(halt()==write("X"))}', profile)
+        self.reject(b'fn main(){return 1 or !("X"==0)}', b'C0B-012', profile)
+
+        # Neither inversion nor suppression may be supplied on the wire.
+        sample = b'fn main(){return !(1==2)}'
+        wire = self.source_wire(sample, profile)
+        _, nodes = decode_nqaf(wire)
+        for kind in (24, 54):
+            position = next(i for i, node in enumerate(nodes) if node[0] == kind)
+            forged = bytearray(wire)
+            forged[32 + len(sample) + 32 * position + 3] = 1
+            rejected = run_native(self.backend, bytes(forged))
+            self.assertEqual((rejected.returncode, rejected.stdout), (1, b''))
+            self.assertIn(b'error[C0B-002]', rejected.stderr)
 
     def check_literal_if_flow(self, profile):
         programs = (

@@ -198,7 +198,8 @@ No unchecked optimizer `unreachable` promise is introduced.
 The shared bottom handler is at file0x600c00, its suffix at0x600c80 and the
 main guard stub at0x600d00, within existing shared-runtime padding. Mapped-arena
 paths preserve the R14 arena base and existing controlled cleanup. In NQAF/13
-a chain of logical prefixes on an i64 uses a single 23-byte sequence.
+a chain of logical prefixes on an i64 uses a single 23-byte sequence unless
+it directly wraps a comparison, which already produces the required bit.
 Bottom input emits only its reached child effects. Existing shared-runtime
 layout also makes small /13 programs roughly6MiB, even without stream I/O.
 Measured `fn main(){return !0}` emits6,309,440 bytes and recursive
@@ -222,6 +223,9 @@ The u8 per-node result/call-mode table uses existing arena
 `[0x7e0000,0x7f0000)`, after the existing type table. After complete wire,
 topology and type validation, a /13-only postorder pass reuses each input
 record's reserved byte at+2 in compiler memory for its possible-divergence bit.
+The same pass uses byte +3 for a comparison's inversion bit or a NOT node's
+flag indicating that the comparison supplies its result. The two flags
+apply to disjoint node kinds. Both bytes must be zero on input.
 Reserved fields remain zero at the wire boundary; no modified AST is published.
 This internal reuse adds neither an arena nor a transport field.
 In the existing /13 flow pass, a scalar tracks whether the preceding node
@@ -287,9 +291,10 @@ time requires a separate benchmark.
 After type and flow checks, a kind 54 node owns the immediately preceding
 expression root and uses its frame slot. Consecutive kind 54 records therefore
 form one unary chain even with grouping or mixed `!` and `not` spellings.
-One existing scalar tracks parity. Only the outermost node emits the value
-operation. A different kind resets parity. The validated final record is
-kind 33, so looking one record ahead from a kind 54 node stays in bounds.
+For a general i64 operand, one existing scalar tracks parity. Only the
+outermost node emits the value operation. A different kind resets parity.
+The final record must be kind 33, so looking one record ahead from a
+kind 54 node stays in bounds.
 
 Each node keeps its original subtree start for loop back-edges. The outer
 root still supplies any short-circuit guard. Operand evaluation, faults and
@@ -297,6 +302,42 @@ bottom transfers retain their original order. Wire records and type checks
 remain intact. Earlier formats keep their original per-node code. Rebuild
 the backend seed and its digest together with the backend source. To restore
 the previous emission, revert this change with its tests and cost table.
+
+### Negating a comparison
+
+In NQAF/13 a comparison of two signed integers already produces 0 or 1.
+An odd number of logical prefixes selects the opposite condition. An even
+number leaves the condition intact. Neither case needs a second test.
+
+| Original condition | Opposite condition | x86_64 SETcc pair |
+| --- | --- | --- |
+| `a == b` | `a != b` | SETE / SETNE |
+| `a < b` | `a >= b` | SETL / SETGE |
+| `a <= b` | `a > b` | SETLE / SETG |
+
+All three pairs work in either direction. Each pair differs in the low bit
+of the opcode. The backend keeps the original operand order, 64-bit CMP,
+zero extension and frame slot. During the /13 postorder pass it remembers
+the location of byte +3 only for an i64 comparison followed by consecutive
+NOT nodes. Each such NOT toggles the comparison's bit and suppresses just
+its own value operation. A new comparison starts a new chain. Other
+operations end the chain. A bottom comparison supplies no value to invert.
+The emission pass still records loop targets and short-circuit guards.
+
+```text
+fn norm(a,b){return !(a<b)}
+fn main(){return norm(1,2)}
+fn idle()->!{while 1{}}
+```
+
+The last function keeps the entire example in /13 even when comparing
+against `return a>=b`. Measured from the first instruction through RET,
+`norm` shrank from 122 bytes and 25 instructions to 99 bytes and 20
+instructions, the same as the direct comparison. The complete example
+still occupies 6,309,463 bytes with the default profile and the three
+lines shown. Padding keeps the runtime at its fixed offset. Reformatting
+the source can change the length of embedded diagnostic locations.
+These are static sizes.
 
 ## Threat Model And Required Evidence
 
@@ -317,6 +358,7 @@ native authority and false artifact/proof promotion.
 | NB08 literal loop guards select their reachable edge and skipped bodies remain checked | `test_literal_loop_proof_and_ordinary_never_identifier`, `test_flow_summaries_include_conditional_divergence` and `test_generation_never_and_bang_contract` in both profiles |
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 | NB10 a logical chain evaluates its operand once and preserves all 64 input bits for the truth test | `check_logical_prefix_chains` in `test_generation_never_and_bang_contract` checks exact machine bytes, legacy /9, loop visits, short-circuit effects and a skipped type error. `test_strict_bottom_composition` covers `!!halt()`. |
+| NB11 only validated i64 comparisons supply a negated result | `check_negated_comparisons` in the generation contract checks all six predicates, both parities, signed extremes, ELF equality with direct predicates, evaluation order, bottom, skipped type errors and rejection of nonzero input at +3. |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.

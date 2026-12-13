@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- Emit one 64-bit truth test for a chain of `!` and `not` in canonical
-  NQAF/13. For `!!x` the x86_64 sequence shrinks from 46 bytes to 23.
+- Use the comparison's own result for `!(a < b)`, `!!(a != b)` and other
+  logical prefix chains around integer comparisons in canonical NQAF/13.
+  This saves 23 bytes per chain and preserves operand order.
+  [Comparison code generation](../../bootstrap/compiler/c0/NEVER.md#negating-a-comparison)
+- Emit one 64-bit truth test for a chain of `!` and `not` on a general i64
+  operand in NQAF/13. For `!!x` the x86_64 sequence shrinks from 46 bytes to 23.
   Earlier formats keep their existing machine code.
   [Code size and evaluation order](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 - Point to a misplaced `!` after an expression and show the spellings for

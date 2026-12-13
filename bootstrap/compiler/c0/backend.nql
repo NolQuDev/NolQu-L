@@ -1259,10 +1259,20 @@ fn main() {
     # /13 possible expression divergence is distinct from its inhabited type.
     # All wire reserved bytes were checked before this pass. Reuse record+2
     # only in compiler memory, after topology/type validation, for one D bit.
+    # At +3 a comparison records inversion and a NOT records absorption.
     # No serialized field or earlier-version representation is changed.
     pos = 1
+    start = 0
     while ok * (byte_load(4) == 13) * (pos <= nodes) {
         index = 32 + got + (pos - 1) * 32
+        # NOT owns the previous root. Only consecutive NOTs can invert
+        # the same i64 comparison. Other nodes end the chain immediately.
+        kind = byte_load(index)
+        active = (kind == 54) * (start != 0)
+        byte_store(index + 3, active)
+        temp = start * active + 8384512 * (active == 0)
+        byte_store(temp, byte_load(temp) == 0)
+        start = active * start + (20 <= kind) * (kind <= 25) * (byte_load(8191999 + pos) == 1) * (index + 3)
         left = byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)
         right = byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)
         index = (32 + got + (left - 1) * 32 + 2) * (left != 0) + 8384640 * (left == 0)
@@ -1640,10 +1650,11 @@ fn main() {
         next = byte_load(index) == 3
         active = active + ((kind == 30) + (kind == 31)) * next + ((kind == 52) + (kind == 53)) * next
         # In /13 each NOT owns the preceding root and reuses its slot.
-        # Defer the value operation to the outermost NOT, retaining every
-        # subtree start for loop edges. Earlier versions emit each NOT.
+        # Comparisons already produce the final bit. Other chains defer
+        # to the outermost NOT. Preserve subtree starts and parent guards.
         temp = (kind == 54) * (byte_load(4) == 13)
         start = (kind == 54) - temp * start
+        active = active + temp * byte_load(got + pos * byte_load(6820041) + 3)
         # Only a /13 NOT looks ahead. The final kind 33 reads itself.
         index = got + (pos + temp) * byte_load(6820041)
         active = active + temp * (byte_load(index) == 54)
@@ -1987,7 +1998,9 @@ fn main() {
         byte_store(index + 3, 15)
         temp = 156 * (kind == 20) + 158 * (kind == 21) + 159 * (kind == 22)
         temp = temp + 157 * (kind == 23) + 148 * (kind == 24) + 149 * (kind == 25)
-        byte_store(index + 4, temp)
+        # Complementary SETcc opcodes differ only in the low bit.
+        next = (byte_load(4) == 13) * byte_load(got + pos * byte_load(6820041) + 3)
+        byte_store(index + 4, temp + next * (1 - 2 * (temp - 2 * (temp / 2))))
         byte_store(index + 5, 192)
         byte_store(index + 6, 72)
         byte_store(index + 7, 15)
