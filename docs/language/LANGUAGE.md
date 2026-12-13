@@ -181,7 +181,11 @@ Select the experimental C0.40 frontend and backend with `nqlc --backend canonica
 
 The built-in `write` returns an `i64` byte count. `!write("")` gives `1`.
 `!!write("\0")` writes one NUL byte and gives `1`. Applying `!` directly to
-`""` produces the type diagnostic `C0B-012`. Postfix `x!` and `x!!` are syntax errors.
+`""` produces the type diagnostic `C0B-012`. For `x!` and `x!!`, the
+parser points to the first misplaced `!` with `C0P-007`. Write `!x` for
+negation or `!!x` to normalize an integer. To compare two values, write
+`x != y` with adjacent punctuation. In `x!==y`, the lexer consumes `!=`
+first, so the extra `=` receives the missing-operand diagnostic `C0P-006`.
 
 A call to `idle()` produces no value. In `1 or idle()`, short-circuit evaluation
 returns `1` without making the call. A body declared `-> !` that can fall through

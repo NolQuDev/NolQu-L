@@ -37,6 +37,11 @@ fn main() { if !0 { return 7 } else { return 9 } }
 `not expression`: i64 zero produces 1; every nonzero i64 produces 0. Prefixes
 associate right. `!!x` therefore normalizes truth. `~` retains its existing
 bitwise meaning. Maximal token recognition preserves the existing `!=` token.
+When an expression expects an operator and encounters a standalone `!`,
+`C0P-007` points to that token and suggests `!x` or `a != b`. This also
+covers `x ! = y` and the first bang of `x!!=y`. A misplaced `not` keeps
+the ordinary operator diagnostic. Result annotations use their own parser
+state and diagnostic.
 
 `-> !`, after a function's parameter list, declares that an invocation cannot
 return normally. The arrow is contiguous; legal whitespace and line comments

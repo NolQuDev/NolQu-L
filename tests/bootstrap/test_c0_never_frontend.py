@@ -133,7 +133,7 @@ class NeverFrontendTests(unittest.TestCase):
         header, records = decode13(self, result.stdout, source, profile)
         return header, records, result.stdout
 
-    def reject(self, source, *, profile=False, code=None, offset=None):
+    def reject(self, source, *, profile=False, code=None, offset=None, message=None):
         result = invoke(source, profile=profile)
         self.assertEqual((result.returncode, result.stdout), (1, b""), result.stderr)
         self.assertRegex(result.stderr,
@@ -145,6 +145,8 @@ class NeverFrontendTests(unittest.TestCase):
             line = source[:offset].count(b"\n") + 1
             column = offset - source.rfind(b"\n", 0, offset)
             self.assertTrue(result.stderr.startswith(f"input:{line}:{column}: ".encode()), result.stderr)
+        if message is not None:
+            self.assertTrue(result.stderr.endswith(b": " + message + b"\n"), result.stderr)
 
     def expression_tree(self, source, records):
         trees = {}
@@ -204,11 +206,25 @@ class NeverFrontendTests(unittest.TestCase):
             _, records, _ = self.parse(source, profile=profile)
             self.assertEqual([source[n[2]:n[2] + n[3]] for n in records if n[0] == 25], [b"!="])
             self.assertEqual([n[3] for n in records if n[0] == 54], [1, 1, 1])
-        for expression in (b"!", b"0!", b"0!!", b"! =0", b"!=0", b"!>0", b"!()",
-                           b"f!(0)", b"0->!", b"!0 !1"):
+        for expression in (b"!", b"! =0", b"!=0", b"!>0", b"!()", b"0->!", b"!0 !1"):
             for profile in (False, True):
                 with self.subTest(expression=expression, profile=profile):
                     self.reject(b"fn main(){return " + expression + b"}", profile=profile)
+
+        bang_hint = b"unexpected ! after an operand; use !x or a != b"
+        ordinary = b"expected operator or statement boundary; check parentheses"
+        operand = b"expected operand; use identifier, decimal or grouped expression"
+        for expression, offset, code, message in (
+                (b"0!", 1, 7, bang_hint), (b"0!!", 1, 7, bang_hint),
+                (b"f!(0)", 1, 7, bang_hint), (b"f(0)!", 4, 7, bang_hint),
+                (b"(0) ! = 1", 4, 7, bang_hint), (b"0!!=1", 1, 7, bang_hint),
+                (b"0\r\n  ! = 1", 5, 7, bang_hint),
+                (b"0 not", 2, 7, ordinary), (b"0!==1", 3, 6, operand)):
+            prefix = b"fn main(){return "
+            for profile in (False, True):
+                with self.subTest(expression=expression, profile=profile):
+                    self.reject(prefix + expression + b"}", profile=profile, code=code,
+                                offset=len(prefix) + offset, message=message)
 
     def test_signature_legal_trivia_and_six_parameters(self):
         for trivia in (b"", b" ", b"\t", b"\n", b"\r\n", b" # ! -> fake\n", b"// ! -> fake\n"):

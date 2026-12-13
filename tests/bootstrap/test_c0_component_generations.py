@@ -33,6 +33,7 @@ GENERATION_ORACLES = (
     "test_c0_remainder.RemainderTests.test_generation_remainder_contract",
     "test_c0_static_bytes.StaticBytesTests.test_generation_static_bytes_contract",
     "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
+    "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
     "test_c0_capacity_backend.CapacityBackendTests.test_wide_header_and_graph_mutations",
     "test_c0_capacity_backend.CapacityBackendTests.test_legacy_byte_parity_and_limits",
     "test_c0_capacity_backend.CapacityBackendTests.test_high_global_ids_use_local_frames",
