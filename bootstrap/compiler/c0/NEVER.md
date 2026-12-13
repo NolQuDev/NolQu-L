@@ -286,13 +286,13 @@ native authority and false artifact/proof promotion.
 
 | Invariant | Permanent tests |
 | --- | --- |
-| NB01 bounded syntax/progress and exact rejection | frontend `test_bad_return_annotations`, `test_bounded_truncations_and_deterministic_mutations` |
+| NB01 bounded syntax/progress and exact rejection | frontend `test_bang_token_boundaries`, `test_bad_return_annotations`, `test_bounded_truncations_and_deterministic_mutations` |
 | NB02 bodies and source-owned contracts validate independently | `test_reject_returning_and_fallthrough_bodies`, `test_wire_flags_spans_and_stale_versions`, `test_comment_and_quoted_headers_cannot_supply_a_contract` |
 | NB03 no invented value or reordered effects | `test_strict_bottom_composition`, `test_short_circuit_bottom_rhs`, `test_argument_effect_order`, `test_bottom_local_inference_and_assignment` |
 | NB04 dead code retains types/names/arity/permissions | `test_unreachable_type_name_arity_and_permission_checks` |
 | NB05 wide spans/IDs and capacities remain bounded | frontend `test_wide_annotation_spans_names_and_current_function_id`, `test_source_token_and_block_bounds_in_both_profiles`; backend `test_high_name_and_span_callee_contracts` |
 | NB06 returning target reaches a defined guard | `test_returning_target_faults_before_reading_a_result`, `test_bottom_main_fallthrough_guard` |
-| NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract` plus producer/consumer missing-input, selector and false-success controls |
+| NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract`, `test_bang_token_boundaries` and producer/consumer missing-input, selector and false-success controls |
 | NB08 literal loop guards select their reachable edge and skipped bodies remain checked | `test_literal_loop_proof_and_ordinary_never_identifier`, `test_flow_summaries_include_conditional_divergence` and `test_generation_never_and_bang_contract` in both profiles |
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 
@@ -304,9 +304,12 @@ bang/not comparisons and old AST/ELF byte parity supply additional oracles.
 
 Required qualification includes deterministic B0 builds, targeted and old
 subsystem suites, malformed-input/mutation bounds, whole-source component
-generations with every prior named oracle plus the new one on actual B/C
-pairs, MCP fail-closed controls, independent HIGH-risk review and separate
+generations with 50 named tests on each actual B/C pair, MCP fail-closed
+controls, independent HIGH-risk review and separate
 Native/Linux receipts. Native evidence requires TracerPid0 before/after.
+MCP checks the generation script's SHA-256 and the exact order of all results.
+The frontend token test follows the Never contract test and checks the location
+and message for a misplaced `!` under both runtime profiles.
 The named Never oracle on each actual B/C pair also executes the complete
 header correspondence/progress regression, including invalid raw-byte comments.
 The deterministic `test_bang_not_metamorphic_defined_i64` compares32 independent

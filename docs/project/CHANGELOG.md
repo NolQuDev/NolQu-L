@@ -4,6 +4,8 @@
 
 - Point to a misplaced `!` after an expression and show the spellings for
   negation and inequality in the canonical parser's `C0P-007` diagnostic.
+  Require the token boundary test in both generation reports and verify
+  its position alongside the Never contract in MCP.
   [Operator examples](../language/LANGUAGE.md#using--in-canonical-core)
 - Distinguish an `i64` return expression from a possible fallthrough in
   canonical `-> !` functions. Both use `C0B-013`. The first points to

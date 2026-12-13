@@ -3857,7 +3857,7 @@ def bootstrap_diff(stage_a: str, stage_b: str) -> dict[str, Any]:
 
 _C031_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("c031_probe", default=None)
 _C031_PROBE_SECONDS = 3000.0
-_C031_TEST_SHA256 = "288a0b2454f848180b92befaceae737d9c95fa38ff39accebb3e42bf8b8c3a79"
+_C031_TEST_SHA256 = "a1043b5caf32f156e5491f5b96c0bee7e5743742825d5d31fd646c3201b51c0c"
 _C031_GATE_SHA256 = "ef4abdf73a33c1af627a047751cafd1f9e362c54ece95b65fb89e0d9121239c6"
 _C031_LOADED_SHA256 = _sha256(pathlib.Path(__file__))
 _C031_FLAGS = ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
@@ -3924,6 +3924,7 @@ _C039_STATIC_BYTES_SELECTOR = "test_c0_static_bytes.StaticBytesTests.test_genera
 _C039_STATIC_FRONTEND_METHODS = ('test_minimal_literal_is_full_span_leaf_and_v12', 'test_empty_printable_and_supported_escapes', 'test_all_256_bytes_in_both_hex_cases', 'test_invalid_raw_controls_and_nonascii_locate_opening_quote', 'test_invalid_escape_introducers', 'test_hex_requires_two_ascii_digits_and_terminated_quote', 'test_quoted_comment_brace_keyword_and_native_text_is_opaque', 'test_comments_and_unsafe_header_quotes_do_not_open_literals', 'test_literals_do_not_grant_native_permission', 'test_unshadowed_write_selects_v12_without_literal_or_arity_check', 'test_exact_global_write_shadow_in_both_orders_even_wrong_arity', 'test_grouping_calls_operators_and_statement_boundaries', 'test_wide_literal_span_offset_and_high_node_ids', 'test_source_boundaries_and_eof_failure_publish_no_prefix', 'test_literal_truncations_and_bounded_deterministic_mutations', 'test_frozen_old_source_transport_bytes', 'test_short_reads_and_waiting_for_real_eof')
 _C039_STATIC_BACKEND_METHODS = ('test_independent_static_binding_and_write', 'test_all_bytes_and_both_hex_cases', 'test_empty_large_and_escaped_literals', 'test_inferred_alias_assignment_scope_and_loop', 'test_scalar_contexts_reject_strings_even_when_skipped', 'test_intrinsic_argument_types_and_write_shadowing', 'test_literal_contents_do_not_change_native_permission', 'test_wire_versions_and_leaf_validation', 'test_independent_type_validation_before_output', 'test_literal_spans_cannot_alias_or_run_backwards', 'test_high_spans_and_high_node_ids', 'test_maximum_source_literal_keeps_full_byte_count', 'test_exact_machine_descriptor_and_rx_layout', 'test_output_and_diagnostic_failures', 'test_static_handle_survives_calls_and_mapped_arena_io', 'test_bounded_wire_mutation_is_controlled', 'test_generation_static_bytes_contract')
 _C040_NEVER_SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
+_C040_BANG_SELECTOR = "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries"
 _C040_NEVER_FRONTEND_METHODS = (
     "test_bang_and_never_signature_wire",
     "test_prefix_precedence_and_right_associative_chains",
@@ -4160,9 +4161,9 @@ def _c037_generation_oracles() -> tuple[str, ...]:
     selectors = ast.literal_eval(assignments[0].value)
     expected = (*_C036_GENERATION_ORACLES[:4], _C037_SHIFT_SELECTOR,
                 _C038_REMAINDER_SELECTOR, _C039_STATIC_BYTES_SELECTOR,
-                _C040_NEVER_SELECTOR, *_C036_GENERATION_ORACLES[4:])
+                _C040_NEVER_SELECTOR, _C040_BANG_SELECTOR, *_C036_GENERATION_ORACLES[4:])
     if not isinstance(selectors, tuple) or selectors != expected:
-        raise ValueError("invalid reviewed oracle set: require the ordered old48 plus the named Never/bang oracle")
+        raise ValueError("invalid reviewed oracle set: require all prior tests, Never and bang token boundaries in order")
     return selectors
 
 
