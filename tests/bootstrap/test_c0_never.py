@@ -544,6 +544,7 @@ class NeverTests(unittest.TestCase):
         for profile in (0,1):
             self.check_logical_prefix_chains(profile)
             self.check_negated_comparisons(profile)
+            self.check_logical_guards(profile)
             self.check_literal_if_flow(profile)
             self.check_negated_literal_loop(profile)
             self.check_return_diagnostic_for_signature(profile)
@@ -653,6 +654,61 @@ class NeverTests(unittest.TestCase):
             rejected = run_native(self.backend, bytes(forged))
             self.assertEqual((rejected.returncode, rejected.stdout), (1, b''))
             self.assertIn(b'error[C0B-002]', rejected.stderr)
+
+    def check_logical_guards(self, profile):
+        # Keep source locations fixed. The final declaration selects /13
+        # even for the unprefixed control. Exercise all four truth pairs.
+        source = (b'fn gate(x,y){if @x{return @x and @y}while @y{return @x or @y}return 7}'
+                  b'fn main(){return gate(0,0)+2*gate(0,4294967296)'
+                  b'+4*gate(4294967296,0)+8*gate(4294967296,4294967296)}'
+                  b'fn idle()->!{while 1{}}')
+        plain = self.compile(source.replace(b'@', b'     '), profile)
+        entry = struct.unpack_from('<Q', plain, 24)[0] - 0x400000
+        call = plain.index(bytes.fromhex('4531ffe8'), entry, entry + 62) + 3
+        main = call + 5 + struct.unpack_from('<i', plain, call + 1)[0]
+        gate = plain.index(bytes.fromhex('554889e54881ec0010000041ffc7'), entry, main)
+        # Odd prefixes invert IF/WHILE and the two skip branches, plus
+        # the SETNE on each of the four value-producing logical edges.
+        inverted = bytearray(plain)
+        for pattern, count in (('0f84', 3), ('0f85', 1), ('0f95c0', 4)):
+            op = bytes.fromhex(pattern)
+            self.assertEqual(plain.count(op, gate, main), count)
+            pos = gate
+            for _ in range(count):
+                pos = plain.index(op, pos, main)
+                inverted[pos + 1] ^= 1
+                pos += len(op)
+        for prefix, expected, status in ((b'!    ', inverted, 61), (b'!not ', plain, 17)):
+            image = self.compile(source.replace(b'@', prefix), profile)
+            result = self.execute(image)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, b'', b''))
+            self.assertTrue(image == expected, 'logical guard emitted a redundant or wrong test')
+
+        # Parent ID 256 has a zero low byte. Missing that guard negates
+        # the left value twice and skips the right operand.
+        wide = b'fn main(){return ' + b'!' * 251 + b'0 and !0}'
+        _, nodes = decode_nqaf(self.source_wire(wide, profile))
+        self.assertEqual(nodes[255][0], 52)
+        result = self.execute(self.compile(wide, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'', b''))
+
+        # Re-enter at the call and keep skipped effects and faults skipped.
+        loop = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                b'fn main(){let n=0 while !tap(n){n=n+1}'
+                b'if !tap(n) and !(1/0){return 9}return !tap(0) or !halt()}')
+        result = self.execute(self.compile(loop, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'TTTT', b''))
+
+        # A completed join is a new LHS. Its RHS parity must not invert
+        # the next guard, even when that RHS was skipped at runtime.
+        nested = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                  b'fn main(){let a=(!0 and !tap(0)) or halt() '
+                  b'let b=(!1 or !tap(1)) and halt() '
+                  b'let c=(!0 or !tap(1)) or halt() return a+2*b+4*c}')
+        result = self.execute(self.compile(nested, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (5, b'TT', b''))
+        self.depth_fault(b'fn h()->!{h()}fn main(){return !0 and !h()}', profile)
+        self.reject(b'fn main(){return !0 or !"bad"}', b'C0B-012', profile)
 
     def check_literal_if_flow(self, profile):
         programs = (

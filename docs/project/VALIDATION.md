@@ -9,20 +9,23 @@ Full Compiler, formal self-hosting or whole-language security qualification.
 
 ## C0.40 Bottom And Bang Qualification Contract
 
-The C0.40 contract defines NB01 through NB09. These cover bounded syntax and
-wire validation, source-owned contracts, finite types and flow, result payloads,
-permissions, the returning-target fault, generation evidence and literal-guard
-flow for loops and conditionals. [Core invariants](../../bootstrap/compiler/c0/NEVER.md)
+The [Core invariants](../../bootstrap/compiler/c0/NEVER.md#threat-model-and-required-evidence)
+cover syntax, wire validation, source ownership, types, flow, result payloads,
+permissions, the returning-target fault, generation evidence and literal
+conditions (NB01–NB09). NB10–NB12 require full-width truth tests, correct
+comparison predicates and agreement between the value saved on a short
+circuit and the branch that skips the right operand.
 
-Qualification requires the fourteen-method frontend and eighteen-method
-backend suites, all earlier gates and the new actual B/C named Never oracle,
-in addition to the earlier ordered48-method inventory. Missing/stale inputs,
-substituted pairs, omitted selectors or partial success must leave Never/bang
-flags false. A previous qualified pair cannot qualify changed bytes.
+Qualification requires all 14 frontend and 18 backend tests and all earlier
+gates. Each actual B and C pair must pass 50 named tests in order. These
+include the previous 48 tests, the Never contract and the frontend bang
+token boundary test. Missing or stale inputs, substituted pairs, omitted
+selectors or partial success must leave the Never and bang flags false.
+A previous qualified pair cannot qualify changed bytes.
 The bootstrap runner also requires four bounded producer controls for actual
 pair selection, complete named transcripts and stable input identities.
-The bounded aggregate component-probe budget is3,000 seconds. The retained
-Native C0.39 run took2,178 seconds; the new suites and expanded actual B/C
+The aggregate component probe has a 3,000-second budget. The retained
+Native C0.39 run took 2,178 seconds. The new suites and expanded B/C
 header/oracle matrices require additional execution time. This host budget
 retains every required check and existing per-command resource limit;
 reaching the deadline still fails qualification.

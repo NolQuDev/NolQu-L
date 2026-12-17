@@ -198,8 +198,9 @@ No unchecked optimizer `unreachable` promise is introduced.
 The shared bottom handler is at file0x600c00, its suffix at0x600c80 and the
 main guard stub at0x600d00, within existing shared-runtime padding. Mapped-arena
 paths preserve the R14 arena base and existing controlled cleanup. In NQAF/13
-a chain of logical prefixes on an i64 uses a single 23-byte sequence unless
-it directly wraps a comparison, which already produces the required bit.
+a chain of logical prefixes on an i64 needs at most one 23-byte sequence.
+A comparison can supply the bit directly. An enclosing condition or logical
+operator can use its own truth test instead.
 Bottom input emits only its reached child effects. Existing shared-runtime
 layout also makes small /13 programs roughly6MiB, even without stream I/O.
 Measured `fn main(){return !0}` emits6,309,440 bytes and recursive
@@ -291,8 +292,9 @@ time requires a separate benchmark.
 After type and flow checks, a kind 54 node owns the immediately preceding
 expression root and uses its frame slot. Consecutive kind 54 records therefore
 form one unary chain even with grouping or mixed `!` and `not` spellings.
-For a general i64 operand, one existing scalar tracks parity. Only the
-outermost node emits the value operation. A different kind resets parity.
+For a general i64 operand, one existing scalar tracks parity. When the
+caller needs the integer result, the outermost node emits the value
+operation. A guard can consume that parity directly.
 The final record must be kind 33, so looking one record ahead from a
 kind 54 node stays in bounds.
 
@@ -339,6 +341,49 @@ lines shown. Padding keeps the runtime at its fixed offset. Reformatting
 the source can change the length of embedded diagnostic locations.
 These are static sizes.
 
+### Negation in conditions and logical expressions
+
+In NQAF/13 the following functions test their arguments at full width.
+The second function skips `failed` when `busy` is nonzero.
+
+```text
+fn choose(x){if !x{return 7}return 9}
+fn main(){return choose(0)}
+```
+
+```text
+fn ready(busy,failed){return !busy and !failed}
+fn main(){return ready(0,0)}
+```
+
+Compile each block separately. From entry through the last RET, `choose`
+went from 132 bytes and 27 instructions to 109 bytes and 22 instructions.
+`ready` went from 166 bytes and 35 instructions to 120 bytes and 25
+instructions. Each complete ELF still occupies 6,309,452 bytes with these
+line breaks. The savings are in executable instructions inside the function.
+
+| Consumer | No prefix or even parity | Odd parity |
+| --- | --- | --- |
+| `if` or `while` | Exit on zero | Exit on nonzero |
+| Left of `and` | SETNE, skip right on zero | SETE, skip right on nonzero |
+| Left of `or` | SETNE, skip right on nonzero | SETE, skip right on zero |
+| Reached right of `and` or `or` | SETNE | SETE |
+
+The left guard must save the value for the skipped path and branch using
+the same test. SETcc, MOVZX and MOV preserve its flags. The skip target
+remains after the right result store. An evaluated right operand supplies
+its own normalized value or diverges. Loop back-edges still reach the
+first instruction of the operand, including any call.
+
+Validated postorder puts a condition or a right operand immediately before
+its consumer. A left operand instead has a nonzero entry in the existing
+32-bit logical parent table. Only a /13 NOT can pass pending parity on.
+A comparison that has already handled the prefixes clears that parity.
+A completed logical expression also clears it before serving as a left
+operand itself. A value used in arithmetic or returned to the caller still
+needs its own 0 or 1. These decisions change neither the wire format nor
+which subexpressions are type checked.
+
 ## Threat Model And Required Evidence
 
 Untrusted source and NQAF cross into compiler memory and executable output
@@ -359,6 +404,7 @@ native authority and false artifact/proof promotion.
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 | NB10 a logical chain evaluates its operand once and preserves all 64 input bits for the truth test | `check_logical_prefix_chains` in `test_generation_never_and_bang_contract` checks exact machine bytes, legacy /9, loop visits, short-circuit effects and a skipped type error. `test_strict_bottom_composition` covers `!!halt()`. |
 | NB11 only validated i64 comparisons supply a negated result | `check_negated_comparisons` in the generation contract checks all six predicates, both parities, signed extremes, ELF equality with direct predicates, evaluation order, bottom, skipped type errors and rejection of nonzero input at +3. |
+| NB12 guard polarity agrees with the saved short-circuit value | `check_logical_guards` in the generation contract checks both parities, all truth pairs, exact branches and stores, a parent ID of 256, loop effects, skipped faults and a selected bottom path. |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.

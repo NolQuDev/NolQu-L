@@ -196,6 +196,14 @@ Use parentheses to negate a comparison. With `a = 2` and `b = 1`,
 `!(a != b)` gives 0, while `!a != b` compares 0 with 1 and gives 1.
 In NQAF/13 the compiler emits `!(a < b)` as `a >= b` and `!!(a < b)` as
 `a < b`. Both operands still run once, left to right, when both return.
+
+In `if !busy and !failed { return 1 }`, a nonzero `busy` skips the test of
+`failed`. A zero `busy` lets the second test decide. Prefixes on either
+side of `and` or `or`, or directly in an `if` or `while` condition, can use
+the existing truth test. The compiler still checks the types and permissions
+of skipped code.
+
+[Logical guards](../../bootstrap/compiler/c0/NEVER.md#negation-in-conditions-and-logical-expressions) ·
 [Negating a comparison](../../bootstrap/compiler/c0/NEVER.md#negating-a-comparison) ·
 [Machine costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 

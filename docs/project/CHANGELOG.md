@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Reuse the existing test in `if !x`, `while !!x` and on either side of
+  `and` or `or` in canonical NQAF/13. Each removed normalization saves
+  23 bytes and five x86_64 instructions. Short-circuit order is unchanged.
+  [Logical guards](../../bootstrap/compiler/c0/NEVER.md#negation-in-conditions-and-logical-expressions)
 - Use the comparison's own result for `!(a < b)`, `!!(a != b)` and other
   logical prefix chains around integer comparisons in canonical NQAF/13.
   This saves 23 bytes per chain and preserves operand order.
