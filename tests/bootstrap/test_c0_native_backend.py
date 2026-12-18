@@ -38,7 +38,7 @@ class NativeBackendTests(unittest.TestCase):
 
     def rejected(self, wire, code=None):
         result = run_native(self.backend, wire)
-        self.assertEqual((result.returncode, result.stdout), (1, b''), result.stderr)
+        self.assertEqual((result.returncode, len(result.stdout)), (1, 0), result.stderr)
         self.assertRegex(result.stderr, rb'^input:[1-9][0-9]*:[1-9][0-9]*: error\[C0B-\d{3}\]: .+; .+\n$')
         if code:
             self.assertIn(f'[C0B-{code:03}]'.encode(), result.stderr)
@@ -190,6 +190,87 @@ class NativeBackendTests(unittest.TestCase):
             self.accepted(self.wire(b'fn main(){unsafe {'+header+b'syscall6(39,0)}return 0}'))
         source=b'\n'*70000+source
         self.accepted(self.wire(source,True))
+
+        # Keep every record and byte offset intact. The spelling and real
+        # braces alone cannot confer permission on a comment or an operand.
+        body = (b'unsafe\n{# safety: zero-length span\nbyte_address(0,0)}'
+                b'return 0}fn main(){return f(0)}')
+        for profile in (False, True):
+            for version, prefix, cases in (
+                (6, b'', (b'if 0#', b'while 0//', b'while // {\n0+', b'other_',
+                          b'x42', b'let a=1', b'let ', b'=', b'!', b'"')),
+                (7, b'fn g(){return -1}', ()),
+                (8, b'fn g(){return 1&2}', ()),
+                (9, b'fn g(){return not 0}', (b'and ', b'or ', b'not ')),
+                (10, b'fn g(){return 4>>1}', ()),
+                (11, b'fn g(){return 3%2}', ()),
+                (12, b'fn g(){let s="if" return 0}', (b'if # {\n ', b'if 1+ ', b'return ')),
+                (13, b'fn spin()->!{spin()}', (b'if not ', b'if 0 or ', b'and ', b'else ')),
+            ):
+                head = prefix + b'fn f(unsafe){'
+                gap = 32
+                wire = self.wire(head + b' ' * gap + body, profile)
+                self.assertEqual(wire[4], version)
+                self.accepted(wire)
+                for before in (b'#', b'//', b'if ', b'while ', *cases):
+                    with self.subTest(version=version, profile=profile, before=before):
+                        altered = bytearray(wire)
+                        at = 32 + len(head) + gap
+                        altered[at-len(before):at] = before
+                        result = self.rejected(bytes(altered), 6)
+                        anchor = at - (before == b'"')
+                        prior = altered[32:anchor]
+                        line = 1 + prior.count(b'\n')
+                        column = len(prior) - prior.rfind(b'\n')
+                        self.assertTrue(result.stderr.startswith(f"input:{line}:{column}: ".encode()),
+                                        result.stderr)
+                        if version == 6 and before in (b'if ', b'while ', b'if 0#', b'while 0//'):
+                            source = bytes(altered[32:32+len(head)+gap+len(body)])
+                            parsed = run_native(self.frontend, encode_profile_source(source)
+                                                if profile else source)
+                            self.assertEqual((parsed.returncode, parsed.stdout), (1, b''))
+                            self.assertIn(b'[C0S-001]', parsed.stderr)
+
+                if version < 9:
+                    # The present lexer reserves logical keywords. Historical
+                    # records can still use each spelling as a variable name.
+                    for word in (b'and', b'or', b'not'):
+                        with self.subTest(version=version, profile=profile, name=word):
+                            alias = b'z' * len(word)
+                            source = head + b'let ' + alias + b'=0 let n=' + alias + b' ' + body
+                            original = self.wire(source, profile)
+                            self.assertEqual(original[4], version)
+                            historical = 32 + len(source)
+                            self.assertEqual(source.count(alias), 2)
+                            renamed = original[:32] + source.replace(alias, word) + original[historical:]
+                            self.assertEqual(self.accepted(renamed), self.accepted(original))
+                elif version >= 12:
+                    # The closing quote occupies text the false opener scan
+                    # would have treated as a comment before a real '{'.
+                    target = head + b' unsafe# \n' + body[len(b'unsafe\n'):]
+                    quoted = self.wire(target, profile)
+                    self.assertEqual(quoted[4], version)
+                    at = 32 + len(head)
+                    altered = quoted[:at] + b'"unsafe#"' + quoted[at+9:]
+                    result = self.rejected(altered, 6)
+                    column = altered.index(b'unsafe#"', at) - 32 + 1
+                    self.assertTrue(result.stderr.startswith(f"input:1:{column}: ".encode()),
+                                    result.stderr)
+
+            # The lexer requires a delimiter after a decimal. Control words
+            # inside names, strings or comments do not start conditions.
+            bad = b'fn f(unsafe){let a=1' + body
+            parsed = run_native(self.frontend, encode_profile_source(bad) if profile else bad)
+            self.assertEqual((parsed.returncode, parsed.stdout), (1, b''))
+            self.assertIn(b'[C0P-001]', parsed.stderr)
+            for before in (b'let a=1 ', b'let _while=0 let x=_while ',
+                           b'let if1=0 let x=if1 # if\n',
+                           b'let whilex=0 let x=whilex // while\n',
+                           b'let keywordif=0 let x=keywordif ',
+                           b'let x="if \\"while unsafe{"', b'if unsafe{}',
+                           b'while 1+unsafe{unsafe=0}', b'arg_count();', b'arg_count()'):
+                with self.subTest(profile=profile, boundary=before):
+                    self.accepted(self.wire(b'fn f(unsafe){' + before + body, profile))
 
     def test_shadow_resolution_and_arity(self):
         # Forward user definitions (including node IDs > historical helper IDs)

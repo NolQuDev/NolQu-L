@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Validate the [context of `unsafe`](../../bootstrap/compiler/c0/NATIVE_OS.md#contextual-opener-validation)
+  in the Core backend. A word in a comment, identifier or condition cannot
+  authorize a raw call. Invalid opener records produce `C0B-006` and no ELF.
+  The wire layout and program ABI are unchanged.
+
 - Fix overlapping [native runtime diagnostics](../../bootstrap/compiler/c0/NATIVE_OS.md#native-diagnostic-overlap-correction).
   Rebuild programs that use `arg_count`, `arg_copy`, `byte_address` or
   `syscall6` to restore arithmetic messages and the `SIGPIPE` handler.

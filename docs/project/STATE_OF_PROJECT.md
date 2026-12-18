@@ -224,8 +224,9 @@ programs using prefix `!` or a `-> !` result.
 | Limit per input | 262,144 | 65,536 | 65,536 |
 
 The [compact /13 backend](../../bootstrap/compiler/c0/ELF_LAYOUT.md)
-uses 246,709 source bytes, 57,917 tokens and 49,107 nodes in the same
-compiler profile, leaving 15,435 source bytes. The frontend is unchanged.
+with [opener validation](../../bootstrap/compiler/c0/NATIVE_OS.md#contextual-opener-validation)
+uses 249,077 source bytes, 58,400 tokens and 49,460 nodes in the same
+compiler profile, leaving 13,067 source bytes. The frontend is unchanged.
 A small `return !0` program
 now occupies 83,520 bytes on disk. The 8 MiB output buffer stays fixed.
 

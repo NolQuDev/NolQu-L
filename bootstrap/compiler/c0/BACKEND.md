@@ -134,9 +134,11 @@ Kind45/46 unsafe statements pass the existing graph, unique-owner, physical
 chain, function, lexical-binding and combined-depth checks. Independent source
 brace/header scanning binds the close to its real source brace and each raw
 call to an owning unsafe source interval. An AST relink alone cannot authorize
-a source-outside call. This is bounded permission correspondence, not complete
-AST/source authentication or full Safety. Rejection uses new C0B-010; historical
-C0B-009 remains the unsupported-profile diagnostic.
+a source-outside call. A [false opener](NATIVE_OS.md#contextual-opener-validation)
+fails anchor validation with C0B-006. Structural scope mismatches can fail
+with C0B-002. Permission or source containment failures for a resolved raw
+call use C0B-010. This is bounded permission correspondence. Whole-source
+authentication and full Safety remain outside this check.
 
 Exact global user functions resolve before all four native intrinsic names,
 including wrong-arity shadows. Resolved calls lower to argv count/copy, checked
@@ -219,7 +221,7 @@ the generated program. Intervals are half-open.
 | `[0x5e0000,0x600000)` | u16 permanent counts, indexed by function node |
 | `[0x600000,0x680000)` | C0.32 eight-byte per-node native ownership/source metadata |
 | `[0x680000,0x690000)` | Control stack, state and compiler diagnostics |
-| `[0x690000,0x790000)` | C0.32 u32 source-brace correspondence table |
+| `[0x690000,0x790000)` | Source-brace pairs, contextual opener marks and header classification |
 | `[0x790000,0x7d0000)` | C0.36 u32 logical parent by unique LHS root |
 | `[0x7d0000,0x7e0000)` | C0.39 u8 inferred value type by node |
 | `[0x7e0000,0x7f0000)` | C0.40 u8 function-result/call mode by node |
