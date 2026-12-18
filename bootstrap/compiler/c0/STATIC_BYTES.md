@@ -1,5 +1,9 @@
 # C0.39 Static Byte Values
 
+For historical ELF comparisons below, the
+[native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
+supersedes byte equality only at the repaired runtime locations.
+
 C0.40 adds bottom to these historical finite type rules. Existing static-byte
 representation and lifetime remain; [NEVER.md](NEVER.md) defines divergent
 initializers/assignments and explicit nonreturning result annotations.

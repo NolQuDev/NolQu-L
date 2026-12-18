@@ -13,6 +13,7 @@ import struct
 import tempfile
 import unittest
 
+from c032_support import frozen_pre_repair_elf
 from c031_support import (assert_owned_graph, candidate_binary, decode_nqaf,
                          encode_profile_source, run_native)
 from test_c0_short_circuit import (independent_legacy_identifiers,
@@ -519,7 +520,7 @@ class ShiftTests(unittest.TestCase):
                 image = self.image(wire)
                 self.assertNotIn(FAULT_SUFFIX, image)
                 ast.update(wire)
-                elf.update(image)
+                elf.update(frozen_pre_repair_elf(self, source, image))
         self.assertEqual(versions, set(range(1, 10)))
         self.assertEqual(ast.hexdigest(), LEGACY_C036_AST)
         self.assertEqual(elf.hexdigest(), LEGACY_C036_ELF)

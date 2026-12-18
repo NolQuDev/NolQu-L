@@ -238,7 +238,44 @@ the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 | `0x600820`, `0x600840` | argc and checked argument-copy helpers |
 | `0x600900`, `0x600940` | address and raw syscall helpers |
 | `0x600a00`, `0x600a20` | argument-index/capacity fatal entries |
-| `0x604100`, `0x604180` | new runtime diagnostic suffixes |
+| `[0x604100,0x604145)` | integer overflow or division by zero (`C0R-001`) |
+| `[0x604180,0x6041a0)` | Linux x86-64 `rt_sigaction` data for `SIGPIPE` |
+| `[0x6041a0,0x6041ee)` | signal setup failure (`C0R-002`) |
+| `[0x6041f0,0x60422c)` | call depth failure (`C0R-003`) |
+| `[0x604300,0x60434a)`, `[0x604380,0x6043ce)` | argument index and copy capacity (`C0R-008`, `C0R-009`) |
+| `0x604480`, `0x6044d0`, `0x604520` | byte range, input and output failures |
+
+### Native diagnostic overlap correction
+
+Previous builds wrote both argument messages at `0x604100` and `0x604180`
+whenever any native intrinsic resolved, even with no argument copy at
+runtime. For example, `fn main(){let n=arg_count() return 1/0}` could
+print a truncated argument error. The second message also overwrote
+the signal action and the beginning of its failure diagnostic.
+
+Each argument entry now points two bytes into its own slot, past the
+separator supplied by the common location writer. The other runtime
+addresses and ELF size stay fixed. The action contains four little-endian
+64-bit fields for the [Linux x86-64 signal ABI](https://github.com/torvalds/linux/blob/master/arch/x86/include/uapi/asm/signal.h).
+The handler is [`SIG_IGN`](https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/signal-defs.h)
+and the flags, restorer and mask are zero. A broken output stream can then
+report [`EPIPE`](https://man7.org/linux/man-pages/man2/write.2.html) to
+the writer, which diagnoses `C0R-006` and exits 74.
+
+Recompile affected programs with the corrected backend. They have different
+machine bytes without a source, wire or calling convention change. Existing
+executables do not acquire the correction automatically. Both runtime profiles
+exercise arithmetic faults and a broken stream. The mapped profile also tests
+signal setup failure and single cleanup after allocation.
+
+The C0.34, C0.36 and C0.37 frozen input sets each include one
+`byte_address` program in both profiles. Their historical ELF digests
+include the corruption. For these fixed-layout programs the regression
+tests check both repaired pointer operands, both message slots, the
+arithmetic text and the signal data byte for byte. Only after those
+checks do they reconstruct the historical spans for hashing against the
+original digests. Any other changed byte fails the digest check. The
+C0.35 set has no affected program. All wire digests remain exact.
 
 Old wide arena/range/fatal entries remain `0x600240`, `0x6003a0`, `0x600400`.
 The existing mapped helper interval `[0x600600,0x600782)` and resource text

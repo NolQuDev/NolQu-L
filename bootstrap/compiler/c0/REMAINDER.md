@@ -1,5 +1,9 @@
 # C0.38 Checked Signed i64 Remainder
 
+For historical ELF comparisons below, the
+[native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
+supersedes byte equality only at the repaired runtime locations.
+
 Implementation maturity: EXPERIMENTAL. This unnumbered design record remains
 PROPOSED; no formal RFC acceptance is claimed. Fresh exact-pair and platform
 qualification below is required; this is not a stable language

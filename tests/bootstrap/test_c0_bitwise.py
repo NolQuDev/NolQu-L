@@ -6,6 +6,7 @@ import struct
 import tempfile
 import unittest
 
+from c032_support import frozen_pre_repair_elf
 from c031_support import candidate_binary, run_native, encode_profile_source, decode_nqaf, assert_owned_graph
 from test_c0_return_flow import LEGACY, LEGACY_AST_SHA256, LEGACY_ELF_SHA256
 
@@ -209,7 +210,9 @@ class BitwiseTests(unittest.TestCase):
         ast,elf=hashlib.sha256(),hashlib.sha256()
         for profile in (False,True):
             for source in LEGACY_C034:
-                wire,_,_=self.ast(source,profile);ast.update(wire);elf.update(self.image(wire))
+                wire, _, _ = self.ast(source, profile)
+                ast.update(wire)
+                elf.update(frozen_pre_repair_elf(self, source, self.image(wire)))
         self.assertEqual(ast.hexdigest(),LEGACY_C034_AST)
         self.assertEqual(elf.hexdigest(),LEGACY_C034_ELF)
         self.value(b'fn main(){return '+b'~'*1000+b'7}',7)

@@ -10,6 +10,7 @@ import struct
 import tempfile
 import unittest
 
+from c032_support import frozen_pre_repair_elf
 from c031_support import candidate_binary, run_native, encode_profile_source, decode_nqaf, assert_owned_graph
 from test_c0_return_flow import LEGACY, LEGACY_AST_SHA256, LEGACY_ELF_SHA256
 from test_c0_bitwise import LEGACY_C034, LEGACY_C034_AST, LEGACY_C034_ELF
@@ -555,7 +556,7 @@ class ShortCircuitTests(unittest.TestCase):
                     wire, header, _ = self.ast(source, profile)
                     self.assertLess(header['version'], 9)
                     wire_hash.update(wire)
-                    elf_hash.update(self.image(wire))
+                    elf_hash.update(frozen_pre_repair_elf(self, source, self.image(wire)))
             self.assertEqual(wire_hash.hexdigest(), want_wire)
             self.assertEqual(elf_hash.hexdigest(), want_elf)
         for version in range(1, 9):

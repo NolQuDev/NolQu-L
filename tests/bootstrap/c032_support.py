@@ -12,6 +12,36 @@ PREDECESSORS = ROOT / 'tests/bootstrap/fixtures/c032/predecessor'
 LEDGER_SHA256 = '022a3a50f6ebd9aaa693876d34a2522253c500d41b554b9b7c10c0331a9c5b54'
 
 
+def frozen_pre_repair_elf(case, source, image):
+    """Check every repaired byte before comparing with the frozen C0.34–37 images.
+
+    These fixed-layout corpora each have at most one native program, using
+    byte_address. Undo only the six known differences for hashing. The old
+    digest still covers the entire file, including bytes outside these spans.
+    The reconstructed bytes must never be executed.
+    """
+    if b'byte_address(' not in source:
+        return image
+    old = bytearray(image)
+
+    def restore(offset, fixed, previous):
+        case.assertEqual(len(fixed), len(previous))
+        case.assertEqual(image[offset:offset + len(fixed)], fixed, hex(offset))
+        old[offset:offset + len(fixed)] = previous
+
+    arg = b': error[C0R-008]: argument index out of bounds; check arg_count and index\n'
+    cap = b': error[C0R-009]: argument exceeds destination capacity; provide room for NUL\n'
+    fault = b'error[C0R-001]: integer overflow or division by zero; check operands\n'
+    sig = b'input:1:1: error[C0R-002]: cannot ignore SIGPIPE; check kernel signal support\n'
+    restore(0x604100, fault.ljust(len(arg), b'\0'), arg)
+    restore(0x604180, (b'\1' + bytes(31) + sig)[:len(cap)], cap)
+    for entry, slot, message in ((0x600a02, 0x604300, arg), (0x600a22, 0x604380, cap)):
+        address = 0x400000 + slot + 2
+        restore(entry, address.to_bytes(4, 'little'), (address - 512).to_bytes(4, 'little'))
+        restore(slot, message, bytes(len(message)))
+    return old
+
+
 def build_c031_predecessors(destination):
     """Validate every input before execution; publish the complete verified pair.
 

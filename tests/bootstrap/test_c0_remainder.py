@@ -16,6 +16,7 @@ import struct
 import tempfile
 import unittest
 
+from c032_support import frozen_pre_repair_elf
 from c031_support import (assert_owned_graph, candidate_binary, decode_nqaf,
                          encode_profile_source, run_native)
 
@@ -563,7 +564,7 @@ class RemainderTests(unittest.TestCase):
                 versions.add(header['version'])
                 self.assertLessEqual(header['version'], 10)
                 ah.update(wire)
-                eh.update(self.image(wire))
+                eh.update(frozen_pre_repair_elf(self, source, self.image(wire)))
             self.assertEqual((ah.hexdigest(), eh.hexdigest()), LEGACY_C037_HASHES[int(profile)])
         self.assertEqual(versions, set(range(1, 11)))
 

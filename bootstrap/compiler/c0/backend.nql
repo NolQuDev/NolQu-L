@@ -3889,7 +3889,7 @@ fn main() {
     }
 
     # C0.32 native OS leaf templates: conditional, no old-image gap changes.
-    # Slots [0x600800,0x600a37); suffixes [0x604100,0x6041cb).
+    # Slots [0x600800,0x600a37); suffixes [0x604300,0x6043ce).
 
     active = ok * byte_load(6820080)
     index = 14682112 * active + 8384512 * (active == 0)
@@ -4138,7 +4138,7 @@ fn main() {
     byte_store(index + 0, 65)
     byte_store(index + 1, 189)
     byte_store(index + 2, 2)
-    byte_store(index + 3, 65)
+    byte_store(index + 3, 67)
     byte_store(index + 4, 160)
     byte_store(index + 5, 0)
     # mov r14d,length (profile0); patch opcode to r10d for profile1 ownership.
@@ -4168,7 +4168,7 @@ fn main() {
     byte_store(index + 0, 65)
     byte_store(index + 1, 189)
     byte_store(index + 2, 130)
-    byte_store(index + 3, 65)
+    byte_store(index + 3, 67)
     byte_store(index + 4, 160)
     byte_store(index + 5, 0)
     # mov r14d,length (profile0); patch opcode to r10d for profile1 ownership.
@@ -4201,7 +4201,7 @@ fn main() {
     byte_store(index, 190 - 4 * byte_load(25))
 
     active = ok * byte_load(6820081)
-    index = 14696704 * active + 8384512 * (active == 0)
+    index = 14697216 * active + 8384512 * (active == 0)
     # C0R-008 storage; fatal entry skips ': ' owned by the location prefix.
     byte_store(index + 0, 58)
     byte_store(index + 1, 32)
@@ -4279,7 +4279,7 @@ fn main() {
     byte_store(index + 73, 10)
 
     active = ok * byte_load(6820081)
-    index = 14696832 * active + 8384512 * (active == 0)
+    index = 14697344 * active + 8384512 * (active == 0)
     # C0R-009 storage; fatal entry skips ': ' owned by the location prefix.
     byte_store(index + 0, 58)
     byte_store(index + 1, 32)
