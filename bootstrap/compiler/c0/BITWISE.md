@@ -1,5 +1,9 @@
 # C0.35 Signed i64 Bitwise Operations
 
+For historical ELF comparisons below, the
+[native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
+supersedes byte equality only at the repaired runtime locations.
+
 Status: PROPOSED, unnumbered experimental implementation contract for `&`, `^`,
 `|` and prefix `~`. Qualification requires the exact-pair gates below; source
 presence is not a passing gate or an accepted RFC. The C0.35 checkpoint used

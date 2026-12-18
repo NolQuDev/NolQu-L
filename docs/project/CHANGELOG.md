@@ -6,6 +6,8 @@
   Rebuild programs that use `arg_count`, `arg_copy`, `byte_address` or
   `syscall6` to restore arithmetic messages and the `SIGPIPE` handler.
   The executable size and public calling convention are unchanged.
+  Frozen native ELF tests check the repaired spans and retain their
+  historical digests for the complete reconstructed images.
 
 - Omit unused 64 KiB blocks from NQAF/13 executables while preserving code
   addresses and the calling convention. A program returning `!0` shrinks

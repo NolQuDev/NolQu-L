@@ -268,6 +268,15 @@ executables do not acquire the correction automatically. Both runtime profiles
 exercise arithmetic faults and a broken stream. The mapped profile also tests
 signal setup failure and single cleanup after allocation.
 
+The C0.34, C0.36 and C0.37 frozen input sets each include one
+`byte_address` program in both profiles. Their historical ELF digests
+include the corruption. For these fixed-layout programs the regression
+tests check both repaired pointer operands, both message slots, the
+arithmetic text and the signal data byte for byte. Only after those
+checks do they reconstruct the historical spans for hashing against the
+original digests. Any other changed byte fails the digest check. The
+C0.35 set has no affected program. All wire digests remain exact.
+
 Old wide arena/range/fatal entries remain `0x600240`, `0x6003a0`, `0x600400`.
 The existing mapped helper interval `[0x600600,0x600782)` and resource text
 `[0x604000,0x6040c7)` remain distinct. New bytes are emitted conditionally,

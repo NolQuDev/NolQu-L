@@ -1,5 +1,9 @@
 # C0.37 Checked Signed i64 Shifts
 
+For historical ELF comparisons below, the
+[native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
+supersedes byte equality only at the repaired runtime locations.
+
 Status: PROPOSED, unnumbered experimental implementation contract. Qualification
 requires the exact-pair gates below; this is not an accepted RFC or a stable
 language promise. The C0.37 checkpoint used `1.0.0-alpha.1` on channel `dev`.

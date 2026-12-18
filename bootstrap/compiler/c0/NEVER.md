@@ -1,5 +1,9 @@
 # C0.40 Bottom Contracts And Logical Bang
 
+For historical ELF comparisons below, the
+[native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
+supersedes byte equality only at the repaired runtime locations.
+
 Maturity: EXPERIMENTAL. This unnumbered design record is PROPOSED; it does
 not imply formal RFC acceptance or a stable language promise. Qualification
 requires the matched component pair, independent review and the gates below.
