@@ -28,5 +28,11 @@ ROOT_DIR="$ROOT_DIR" "$ROOT_DIR/tests/shared/run_suite.sh" \
     "$ROOT_DIR/tests/bootstrap/c0_backend.sh"
 ROOT_DIR="$ROOT_DIR" "$ROOT_DIR/tests/shared/run_suite.sh" \
     "$ROOT_DIR/tests/bootstrap/c0_capacity.sh"
+python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_capacity_pipeline.py" \
+    CapacityPipelineTests.test_transport_is_bounded_before_frontend_for_both_profiles \
+    CapacityPipelineTests.test_short_sources_retain_frontend_diagnostics \
+    CapacityPipelineTests.test_copy_failure_after_all_bytes_does_not_run_frontend \
+    CapacityPipelineTests.test_raw_source_cannot_select_an_internal_profile -v
+printf 'PASS c0-source-transport\n'
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/security/test_compiler_differential.py" -v
 printf 'PASS c0-differential\n'

@@ -110,13 +110,29 @@ work="$(mktemp -d -- "${TMPDIR:-/tmp}/c0-source.XXXXXX")" || fail 'cannot create
 temp="$(mktemp -- "$output_dir/.c0-source.XXXXXX")" || fail 'cannot create temporary executable'
 registering=0
 [[ "$signal_status" == 0 ]] || exit "$signal_status"
-source_path="$input"
+# Snapshot a single bounded prefix. Keep one extra source byte so the
+# frontend still reports C0P-002 instead of accepting truncated input.
+source_path="$work/source.nqsc"
 if [[ "$profile" == 1 ]]; then
-    printf 'NQSC\001\001\000\000\000\000\000\000\000\000\000\000' > "$work/source.nqsc" || exit $?
-    run_owned cat -- "$input" >> "$work/source.nqsc" || exit $?
-    source_path="$work/source.nqsc"
+    printf 'NQSC\001\001\000\000\000\000\000\000\000\000\000\000' > "$source_path" || exit $?
+else
+    : > "$source_path" || exit 74
 fi
+run_owned head -c 262145 -- "$input" >> "$source_path" || {
+    copy_status=$?
+    # A plain input previously went directly to the frontend, which reports
+    # I/O faults as 74. Explicit framing already used a host copy (exit 1).
+    if [[ "$profile" == 0 && "$copy_status" == 1 ]]; then exit 74; fi
+    exit "$copy_status"
+}
 run_owned "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$source_path" > "$work/module.nqaf" || exit $?
+# A valid source has at least four bytes. Check the same private bytes
+# consumed by the frontend, after it has diagnosed short or malformed input.
+# Its internal NQSC framing must never select a profile for a plain .nql.
+if [[ "$profile" == 0 ]]; then
+    IFS= LC_ALL=C read -r -n 4 -d '' prefix < "$source_path" || fail 'cannot read source prefix'
+    [[ "$prefix" != NQSC ]] || fail 'remove the internal NQSC header and use --compiler-profile'
+fi
 run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$work/module.nqaf" > "$temp" || exit $?
 run_owned chmod 0755 "$temp" || fail 'cannot mark output executable'
 run_owned rm -f -- "$work/module.nqaf" "$work/source.nqsc" || fail "cannot remove intermediates in '$work'"

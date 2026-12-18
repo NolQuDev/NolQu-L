@@ -150,6 +150,21 @@ nested control bodies, 64 active function frames and 4096 bytes/512 eight-byte v
 frame. The ELF cap is 8388608 bytes. Default byte storage is 65536 bytes.
 `--compiler-profile` explicitly selects the existing 16777216-byte RW/NX arena;
 it is never inferred from source length. This mapped bound is not measured RSS.
+
+The driver accepts plain `.nql` files. The wrapper copies at most 262145
+source bytes into a private file, adding a 16-byte NQSC/1 header only for
+the compiler profile. The extra source byte lets the frontend diagnose
+oversized input with `C0P-002`. It never compiles a truncated prefix.
+After successful parsing, the default path rejects an internal header in
+the same staged bytes before running the backend. Once staging succeeds,
+short and malformed sources retain frontend diagnostics. A staging failure
+takes precedence over any source or size diagnostic. Both profiles pay
+for one bounded host copy. A copy utility I/O error (status 1) maps to
+the frontend's I/O status 74 on the default path. The explicitly framed
+path retains the host copy status. Generated instructions and the guest
+ABI are unchanged.
+The low-level frontend still accepts framed input for bootstrap use.
+
 Both complete compiler sources fit the unchanged 262144-byte capacity;
 historical 8 KiB/u16 limits no longer describe it. New native sources select
 NQAF/6 dialect5 and unary source selects /7 dialect6; bitwise source selects /8 dialect7. Legacy sources retain
