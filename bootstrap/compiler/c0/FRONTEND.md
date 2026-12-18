@@ -1,5 +1,13 @@
 # C0 Source Frontend
 
+## C0.41 function signatures
+
+A colon after a parameter name or an inhabited result token after `->`
+selects NQAF/14, including in units that use logical bang. Type names
+are contextual. The [record table](SIGNATURES.md#transport-and-validation)
+defines function and parameter flags, spans and compatibility. Existing
+parameter counts and argument ordering remain unchanged.
+
 ## C0.40: Logical Bang And Bottom Result Syntax
 
 Prefix `!` reuses logical NOT precedence and preserves maximal `!=` tokens.
@@ -52,7 +60,7 @@ bounded stacks and existing source/token/node arena limits apply.
 
 
 The sections below retain the original scalar/NQAF/1 and later checkpoint
-contracts. The experimental source contract is **C0.40**;
+contracts. The experimental source contract is **C0.41**.
 [BITWISE.md](BITWISE.md) defines its bitwise extension and required independent
 review and qualification gates. [UNARY_NEGATION.md](UNARY_NEGATION.md) defines
 checked prefix negation and NQAF/7. [RETURN_FLOW.md](RETURN_FLOW.md) defines the

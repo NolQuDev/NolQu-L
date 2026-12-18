@@ -3,7 +3,7 @@
 The current development version is `1.0.0-alpha.2` on channel `dev`.
 Version strings in the checkpoint evidence below identify the runs that produced it.
 
-The experimental C0.40 frontend/backend can be selected through the existing
+The experimental C0.41 frontend/backend can be selected through the existing
 `nqlc`, `nql`, installed commands and MCP tools. Default source behavior remains
 `nasm`/Reference Compiler R0. This connects implemented components to public
 commands; Full Compiler, self-hosting and Verified status remain false.
@@ -52,7 +52,7 @@ C0.39 adds quoted immutable byte literals, inferred i64/static-byte locals and
 write(value), which writes the complete byte span to fd1 and returns its length.
 Exact global user functions retain priority. New /12 dialect11 source requires a
 matched pair; string handles never implicitly become integers or raw pointers.
-Parameters/returns remain i64. See
+In /12, parameters and results are i64. See
 [STATIC_BYTES.md](../../bootstrap/compiler/c0/STATIC_BYTES.md) for syntax,
 representation, diagnostics and qualification.
 
@@ -62,6 +62,12 @@ there is no fabricated return payload or unchecked optimizer promise. NQAF/13
 requires a matched pair, with earlier source formats preserved. See
 [NEVER.md](../../bootstrap/compiler/c0/NEVER.md). Public flags and default R0
 selection remain unchanged.
+
+C0.41 adds [annotated signatures](../../bootstrap/compiler/c0/SIGNATURES.md).
+Either `: bytes` on a parameter or `-> bytes` on a function lets an
+immutable static value cross that boundary. Explicit `i64` is equivalent
+to omission in the type system. These annotations select /14 for the unit.
+Upgrade the frontend and backend together. A /13 reader cannot consume /14.
 
 ## Compile, Check And Run
 

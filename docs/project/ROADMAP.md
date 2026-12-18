@@ -11,8 +11,9 @@ Checked signed remainder remains available. Complete-source
 component generations remain bounded evidence, not Full Compiler or formal
 self-hosting. Next work must follow measured source coverage and correctness
 gaps, with unchanged canonical trust roots and explicit Safety boundaries.
-Static bytes cannot yet cross ordinary i64 parameter/return boundaries;
-typed signatures and general string/resource semantics need a separate design.
+The experimental [C0.41 signatures](../../bootstrap/compiler/c0/SIGNATURES.md)
+let helpers accept and return immutable static bytes. Dynamic strings, owned
+resources and general type and module semantics still need separate designs.
 The older release-line sketches below are historical planning context, not
 announcements of a supported stable line or a new release/version decision.
 

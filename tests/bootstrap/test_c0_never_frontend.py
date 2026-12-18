@@ -243,7 +243,8 @@ class NeverFrontendTests(unittest.TestCase):
         prefix = b"fn main()"
         cases = [
             (b"->{return 0}", 2), (b"-> not {return 0}", 3),
-            (b"-> Never {return 0}", 3), (b"-> i64 {return 0}", 3),
+            # /14 accepts the exact contextual i64. A prefix still fails.
+            (b"-> Never {return 0}", 3), (b"-> i64x {return 0}", 3),
             (b"- > ! {return 0}", 0), (b"! {return 0}", 0),
             (b"->!!{return 0}", 3), (b"->!={return 0}", 2),
             (b"->! ->!{return 0}", 4), (b"->!0{return 0}", 3),

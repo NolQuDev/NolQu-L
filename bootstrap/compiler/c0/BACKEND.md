@@ -1,5 +1,52 @@
 # C0 AST Backend
 
+## C0.41 function boundaries
+
+For [NQAF/14](SIGNATURES.md), verify parameter and result spellings in the
+actual function header. Byte 6820180 holds the current parameter flag.
+After name and arity resolution, walk the uniquely owned prefix chain
+of each call. Each kind 43 record's input flag must be zero before reuse.
+In the working copy, this byte records 1 for an integer parameter or
+2 for static bytes. The type pass keeps the raw enclosing function flag
+at byte 6820181 so that a byte value returned from a bottom function can
+be diagnosed accurately. It checks i64 returns in bottom functions during
+flow validation. The existing tables track values and divergence.
+A mismatch at a /14 call reports `C0B-012` at the argument expression root.
+On a type failure the row still holds its operand types and resolved
+callee. Use these to select the expected and actual types. Keep the generic
+message if either type is unknown. This never changes which rows pass.
+A well-typed static descriptor stays one word in registers and frame slots.
+The entry declaration admits only i64 (also implicit) or `!`. Diverging
+in the body cannot make `main()->bytes` valid.
+
+The /6+ source scan stores an exclusive end of at most 262144 in the
+low three bytes of each opening brace's four-byte entry. The fourth
+byte is always zero at a real brace. For /13+ at other positions this
+byte can mark code depth plus one, or 255 for a line comment. Quotes
+and escapes in /12+ keep apparent braces and comment markers inside a
+literal out of the structural scan. The extra byte read for slash
+lookahead is inside the validated packet. At end of source that byte
+cannot start a /12+ comment.
+
+### Runtime diagnostic storage
+
+The eleven packed messages from `C0R-001` through `C0R-010` occupy 728
+bytes when all corresponding handlers are active. Two mapping failures
+share `C0R-007`. The bottom guard message `C0R-011` is encoded separately.
+In the compiler source each group of up to eight ASCII bytes
+is a positive little-endian integer. Emit one low byte per step and
+divide by 256 before adding the next word at each multiple of eight.
+The last group stops at the exact length, without writing any padding.
+The compiler skips inactive handlers and only constructs its own error
+table on failure. These loops run during compilation. Generated code,
+message pointers, exit codes and stack use are unchanged.
+
+The [signature tests](../../../tests/bootstrap/test_c0_signatures.py)
+check both compact images against their hashes before the storage change,
+including the exact offsets of all active packed messages. Mapping errors only
+appear in the explicit compiler profile. Changing the representation
+requires rebuilding the backend and pin together.
+
 ## C0.40: Independently Checked Bottom Contracts
 
 NQAF/13 dialect12 extends the finite type table with bottom=3. Source-owned
@@ -10,7 +57,7 @@ retains name, arity and native-permission checks. Older /1..12 rules remain.
 Declared-bottom calls and physical fallthrough have a defined C0R-011/70 guard;
 failed diagnostics retain74. Main has no bottom-to-exit-status conversion.
 [NEVER.md](NEVER.md) defines fields, flow, exact costs, bounds and qualification.
-The [ELF layout decision](ELF_LAYOUT.md) describes when /13 omits unused
+The [ELF layout decision](ELF_LAYOUT.md) describes when /13 or /14 omits unused
 padding and how to locate the same runtime addresses in each layout.
 
 The compiler selects the output addresses of the shared write handler

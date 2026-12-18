@@ -112,6 +112,24 @@ class CanonicalCliTests(unittest.TestCase):
                 result = self.execute(self.output, input=data)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (status, b"", b""))
 
+    def test_static_label_example_and_bad_argument_location(self):
+        source = ROOT / "examples/canonical/label.nql"
+        for profile in ((), ("--compiler-profile",)):
+            with self.subTest(profile=profile):
+                checked = self.cli(*profile, "--check", source)
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+                run = self.cli(*profile, "--run", source, "-o", self.output)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b"go\n", b""))
+                previous = self.output.read_bytes()
+                self.source.write_text(source.read_text().replace('"go\\n"', '\n  3\n'))
+                failed = self.cli(*profile, self.source, "-o", self.output)
+                self.assertEqual((failed.returncode, failed.stdout), (1, b""))
+                self.assertTrue(failed.stderr.startswith(
+                    f"{self.source}:4:3: error[C0B-012]: expected bytes, got i64; ".encode()),
+                    failed.stderr)
+                self.assertEqual(self.output.read_bytes(), previous)
+                self.assertEqual(list(self.temps.iterdir()), [])
+
     def test_bang_on_write_counts_and_short_circuit_bottom(self):
         self.source.write_text(
             "fn stop() -> ! { stop() }\n"

@@ -19,6 +19,7 @@ import test_c0_component_generations as generations
 REQUIRED_SELECTORS = (
     "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
     "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
+    "test_c0_signatures.SignatureTests.test_generation_signature_contract",
 )
 
 
@@ -245,18 +246,19 @@ class GenerationProofIntegrationTests(unittest.TestCase):
         self.assertFalse(receipt["component_generations_verified"])
         self.assertIn("workspace cleanup failed", str(receipt.get("oracle_errors")))
 
-    def test_producer_runs_named_never_oracle_with_generated_pair(self):
+    def test_producer_runs_named_never_and_signature_oracles_with_generated_pair(self):
         self.invoke(PROOF_REQUIRED_SELECTORS=" ".join(REQUIRED_SELECTORS))
         self.assertIs(self.pair_passed, True)
         receipt = self.case.evidence.receipt
-        oracle = receipt["oracles"][0]
-        for selector in REQUIRED_SELECTORS:
-            self.assertEqual(oracle["selectors"].count(selector), 1)
-        self.assertEqual(oracle["generation"], "B")
-        for component, path in self.pair.items():
-            self.assertEqual(oracle["environment"]["C0_" + component.upper()], str(path))
-            self.assertEqual(oracle["components"][component], dict(path=str(path), **generations.fingerprint(path.read_bytes())))
-        self.assertEqual(oracle["returncode"], 0)
+        self.assertEqual([o["generation"] for o in receipt["oracles"]], ["B", "C"])
+        for oracle, pair in zip(receipt["oracles"], (self.pair, self.other)):
+            for selector in REQUIRED_SELECTORS:
+                self.assertEqual(oracle["selectors"].count(selector), 1)
+            for component, path in pair.items():
+                self.assertEqual(oracle["environment"]["C0_" + component.upper()], str(path))
+                self.assertEqual(oracle["components"][component],
+                                 dict(path=str(path), **generations.fingerprint(path.read_bytes())))
+            self.assertEqual(oracle["returncode"], 0)
         self.assertIs(receipt["component_generations_verified"], False)
 
     def test_producer_rejects_fakePASS_and_partial_named_results(self):

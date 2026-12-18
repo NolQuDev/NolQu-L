@@ -173,6 +173,24 @@ class CanonicalProjectTests(unittest.TestCase):
         result = self.nql("run", cwd=self.app)
         self.assertEqual((result.returncode, result.stdout), (23, b""), result.stderr)
 
+    def test_static_label_type_edit_cannot_run_an_old_build(self):
+        example = (ROOT / "examples/canonical/label.nql").read_text()
+        self.project(example)
+        self.assert_compiled(self.build())
+        self.assert_cached(self.build())
+        run = self.ok(self.nql("run", cwd=self.app))
+        self.assertEqual(run.stdout, b"go\n")
+        source = self.app / "src/main.nql"
+        before = self.binary.read_bytes()
+        stamp = source.stat()
+        source.write_text(example.replace("name: bytes", "name: i64  "))
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual(source.stat().st_size, stamp.st_size)
+        rejected = self.nql("run", cwd=self.app)
+        self.assertEqual((rejected.returncode, rejected.stdout), (1, b""), rejected.stderr)
+        self.assertIn(b"C0B-012", rejected.stderr)
+        self.assertEqual(self.binary.read_bytes(), before)
+
     def test_native_project_binary_files_and_profile_cache(self):
         self.project((ROOT / "examples/canonical/native_cat.nql").read_text())
         data = b"project\x00\xff\n"

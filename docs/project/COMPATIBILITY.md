@@ -1,5 +1,19 @@
 # NolQu-L Compatibility
 
+## C0.41 development compatibility
+
+Use the experimental frontend and backend together. [Typed signatures](../../bootstrap/compiler/c0/SIGNATURES.md)
+select NQAF/14 dialect 13, which earlier readers reject. Unannotated functions
+keep i64 parameters and results. A previously invalid explicit `-> i64` is now
+accepted. Existing `-> !` stays a bottom result and `!=` stays a comparison.
+No new names are reserved. `C0B-012` now describes known type mismatches in
+/12 through /14. Tools can match the diagnostic ID, location and exit status.
+Older calls keep their aggregate location. In /14 an incompatible argument
+points to the root of its expression. Require the signature oracle on both
+regenerated pairs. Previous receipts still
+describe their original inputs. Rebuild both components or restore both
+with the matching proof scripts and pins. The release and R0 stay unchanged.
+
 ## Canonical Target
 
 The first canonical target is x86_64 Linux ELF64. `hex0.seed` uses raw Linux

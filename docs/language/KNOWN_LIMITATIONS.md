@@ -22,13 +22,14 @@ line. Older version strings describe historical checkpoints, not current maturit
 ## Backend Limitations
 
 - the canonical Machine/Stage0/B0 and C0.25 emitter are implemented; separate
-  C0.40 source frontend/direct-ELF backend extend the completed C0.31 foundation
+  C0.41 source frontend/direct-ELF backend extend the completed C0.31 foundation
 - current C0 supports one compilation unit, signed i64 and immutable static byte
   values and explicit bottom-result functions. General type-position Never,
-  optional/error-union/macro bang roles are not implemented. It does not implement dynamic/general strings, string parameters/
-  returns, the full R0 language, general types/modules/FFI or inline assembly
+  optional/error-union/macro bang roles are unavailable. [Typed signatures](../../bootstrap/compiler/c0/SIGNATURES.md)
+  carry immutable static bytes. The Core still lacks dynamic strings, general
+  types, modules, FFI, inline assembly and full R0 coverage.
 - complete compiler-source A/B/C generations passed at the qualified C0.37
-  checkpoints; C0.40 requires fresh exact-pair and platform qualification.
+  checkpoints; C0.41 requires fresh exact-pair and platform qualification.
   Prior receipts do not qualify a changed pair. Full Compiler, full-language
   Self-Hosting and the later Verified compiler remain unimplemented
 - historical C0.34 Linux qualification retains all 1,087 C0.33 baseline markers
@@ -46,7 +47,7 @@ line. Older version strings describe historical checkpoints, not current maturit
   preserves inferred type. No string allocator, ownership checker or raw-pointer
   conversion is added; see [STATIC_BYTES.md](../../bootstrap/compiler/c0/STATIC_BYTES.md)
 - small /5 through /12 programs can still cost roughly 6 MiB on disk.
-  [NQAF/13](../../bootstrap/compiler/c0/ELF_LAYOUT.md) omits whole unused
+  [The /13 and /14 layout](../../bootstrap/compiler/c0/ELF_LAYOUT.md) omits whole unused
   64 KiB blocks when possible. It retains the runtime and the original
   virtual addresses. Static byte storage and compiler output remain bounded.
 - native unsafe blocks check permission/headers/source containment, not general

@@ -26,7 +26,12 @@ Historical C0.29 8 KiB source failures and C0.30 capacity blockers were resolved
 by the completed capacity milestone; do not restart that work. See
 [CAPACITY.md](../../bootstrap/compiler/c0/CAPACITY.md) for preserved evidence.
 
-## Current Experimental Core: Bottom Contracts And Static Bytes
+## Current experimental Core
+
+[C0.41 signatures](../../bootstrap/compiler/c0/SIGNATURES.md) give functions
+optional i64 and static-byte annotations. The /14 pair keeps bottom as a
+result contract and checks the type of every argument, including arguments
+following a divergent one. The internal version does not change the release.
 
 C0.40 adds logical bang and explicit nonreturning function results through
 NQAF/13. The [bottom contract](../../bootstrap/compiler/c0/NEVER.md) defines
@@ -36,9 +41,9 @@ Capacities, B0, public version and explicit Safety boundaries remain unchanged.
 
 C0.39 adds immutable quoted bytes, inferred local i64/static-byte types and
 complete stdout writing through NQAF/12. Descriptors/payloads reside in RX for
-program lifetime; ordinary function parameters/returns remain i64. The shared
+program lifetime. In /12, parameters and results remain i64. The shared
 stream-runtime layout still costs roughly 6 MiB for a small /12 write program.
-[NQAF/13](../../bootstrap/compiler/c0/ELF_LAYOUT.md) can omit unused blocks.
+[NQAF/13 and /14](../../bootstrap/compiler/c0/ELF_LAYOUT.md) can omit unused blocks.
 The [contract](../../bootstrap/compiler/c0/STATIC_BYTES.md) requires fresh
 matched-pair generations, both48-method B/C oracles and platform qualification.
 Earlier receipts do not qualify changed bytes. General string/typed-signature

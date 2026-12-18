@@ -7,6 +7,50 @@ was published on 2026-10-29 from
 `26ad9b80b5a3164a20854ce3e3798642fba3f15e`. This does not promote Stable,
 Full Compiler, formal self-hosting or whole-language security qualification.
 
+## C0.41 typed signature qualification
+
+Run the [signature suite](../../tests/bootstrap/test_c0_signatures.py) for
+both memory profiles. Its 14 methods include an independently assembled
+wire, malformed declarations, six argument positions, shadowing, recursion,
+observable divergence, static descriptor lifetime and lexical permissions.
+Run the [label program](../../examples/canonical/label.nql) with the public
+driver and check rejection of an integer passed as the second argument.
+
+Require all previous gates plus the new suite. Each actual B and C pair
+must pass 51 named tests in order. Insert the signature contract after
+the bang boundary test. Each verbose report must contain all selected
+successes and one final summary. Verify the identities of producer, shell
+gate and signature suite. Bind stdout, stderr, the supervisor's own stderr
+and lifecycle JSON to their archived bytes. Read the five lifecycle fields
+from one regular file of at most 4 KiB. Require a genuine integer exit code,
+four booleans, exact field names and agreement with the command result.
+Reject missing files, symlinks, duplicate fields and incomplete records.
+
+The host writes a pending probe receipt before each gate. A `pending_gate`
+names the gate about to run. Recalculate the remaining budget after writing
+it, and reject expiry on return from each gate and before final publication.
+If a gate is interrupted before returning a result, keep its pending name
+and attempt to archive each available stream independently. A missing or
+oversized lifecycle file blocks acceptance even when sibling diagnostics
+survive. The receipt lists failures under `gate_archive_errors`.
+
+Neither a pending snapshot nor the one before temporary cleanup grants
+verification. After cleanup recheck inputs, retained output and machine
+artifacts. After writing, closing and hashing the staged receipt, sample
+the monotonic clock again immediately before atomic replacement. Expiry
+prevents the commit. The replacement itself commits the result on disk.
+The budget cannot bound scheduling or filesystem latency inside that call.
+An interruption just after replacement may leave the caller without
+a successful in-memory result. When sharing proof in a request, check the final receipt
+against the in-memory result and its original digest, then recheck the
+archived bytes. An interruption can still prevent the host from recording
+the exit status. The snapshots cannot identify a signal sender or guarantee
+persistence across power loss.
+
+Metadata alone leaves `typed_signatures_verified` false. Synthetic producer
+and consumer controls cannot qualify a compiler. The 3,000-second aggregate
+limit and the distinction between native and traced execution remain.
+
 ## C0.40 Bottom And Bang Qualification Contract
 
 The [Core invariants](../../bootstrap/compiler/c0/NEVER.md#threat-model-and-required-evidence)
@@ -26,7 +70,7 @@ file capped at one block. Check the public driver separately with
 `test_compact_tail_write_failure_preserves_published_executable`.
 Qualify both regenerated pairs.
 
-Qualification requires all 14 frontend and 18 backend tests and all earlier
+The C0.40 baseline requires all 14 frontend and 18 backend tests and all earlier
 gates. Each actual B and C pair must pass 50 named tests in order. These
 include the previous 48 tests, the Never contract and the frontend bang
 token boundary test. Missing or stale inputs, substituted pairs, omitted

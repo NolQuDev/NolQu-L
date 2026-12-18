@@ -212,7 +212,17 @@ class BitwiseTests(unittest.TestCase):
             for source in LEGACY_C034:
                 wire, _, _ = self.ast(source, profile)
                 ast.update(wire)
-                elf.update(frozen_pre_repair_elf(self, source, self.image(wire)))
+                image = self.image(wire)
+                elf.update(frozen_pre_repair_elf(self, source, image))
+                if not profile and b'byte_address(' in source:
+                    # A historical checksum cannot by itself detect corruption
+                    # of a span restored before hashing. Exercise all six.
+                    damaged = bytearray(image)
+                    for offset in (0x600a02, 0x600a22, 0x604100, 0x604180, 0x604300, 0x604380):
+                        damaged[offset] ^= 1
+                        with self.subTest(offset=offset), self.assertRaises(AssertionError):
+                            frozen_pre_repair_elf(self, source, damaged)
+                        damaged[offset] ^= 1
         self.assertEqual(ast.hexdigest(),LEGACY_C034_AST)
         self.assertEqual(elf.hexdigest(),LEGACY_C034_ELF)
         self.value(b'fn main(){return '+b'~'*1000+b'7}',7)
