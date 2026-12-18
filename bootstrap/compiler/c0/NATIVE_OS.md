@@ -228,9 +228,11 @@ Frontend parsing stacks are reused only after their old values are dead.
 Backend C0B-010 text uses separate offset 6825400 rather than overwriting the
 existing diagnostic length table. The ELF buffer remains `[0x800000,0x1000000)`.
 
-Generated-ELF **file offsets** are a different address space:
+The table uses offsets from the generated image base `0x400000`. They
+are file offsets in contiguous executables. For compact /13 files, use
+the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 
-| File offset / interval | Purpose |
+| Relative address | Purpose |
 | --- | --- |
 | `0x600800` | argv startup capture, before stack movement |
 | `0x600820`, `0x600840` | argc and checked argument-copy helpers |

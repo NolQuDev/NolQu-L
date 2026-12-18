@@ -5,6 +5,8 @@ is the existing recursion-depth diagnostic, not an infinite-loop timeout.
 """
 from pathlib import Path
 import random
+import resource
+import signal
 import struct
 import tempfile
 import unittest
@@ -74,6 +76,82 @@ class NeverTests(unittest.TestCase):
         self.assertIn(b'error[C0R-003]:',result.stderr)
         return result
 
+    def check_loads(self, image, split, entry):
+        # ELF offsets differ from virtual addresses above the omitted gap.
+        self.assertEqual(image[:7], b'\x7fELF\x02\x01\x01')
+        self.assertEqual(struct.unpack_from('<HHIQQ', image, 16),
+                         (2, 62, 1, entry, split - 168))
+        self.assertEqual(struct.unpack_from('<HHH', image, 52), (64, 56, 3))
+        self.assertEqual(image[64:176], bytes(112))
+        tail = len(image) - split
+        self.assertTrue(0x4000 <= tail <= 0x200000)
+        headers = list(struct.iter_unpack('<II6Q', image[split-168:split]))
+        self.assertEqual(headers, [
+            (1, 5, 0, 0x400000, 0x400000, split, split, 4096),
+            (1, 5, split, 0xa00000, 0xa00000, tail, tail, 4096),
+            (0x6474e551, 6, 0, 0, 0, 0, 0, 16)])
+        return image[split:]
+
+    def check_compact_elf(self, profile):
+        source = b'fn main(){return !0}'
+        small = self.compile(source, profile)
+        self.check_loads(small, 65536, 0x4000b0)
+        self.assertEqual(len(small), 83520)
+        wire = self.source_wire(source, profile)
+        with Path(__file__).open('rb') as readonly:
+            failed = run_native(self.backend, wire, stdout=readonly)
+        self.assertEqual(failed.returncode, 74)
+        self.assertTrue(failed.stderr)
+
+        def limit_output():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+        # Only the child is capped. A complete prefix must not mask a
+        # failed second write, even when stdout is a regular file.
+        with tempfile.TemporaryFile() as output:
+            failed = run_native(self.backend, wire, stdout=output, preexec_fn=limit_output)
+            self.assertEqual(failed.returncode, 74)
+            self.assertTrue(failed.stderr)
+            output.seek(0)
+            self.assertEqual(output.read(), small[:65536])
+        # Both p_filesz and p_memsz of the second load need their high byte.
+        payload = b'0123456789abcdef' * 4096 + b'Z'
+        large = self.compile(b'fn main(){return !write("' + payload + b'")}', profile)
+        tail = self.check_loads(large, 65536, 0x4000b0)
+        self.assertTrue(tail.endswith(payload))
+        run = self.execute(large)
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, payload, b''))
+        argv = self.compile(b'fn main(){return !arg_count()}', profile)
+        self.check_loads(argv, 65536, 0xa00800)
+        run = self.execute(argv)
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b'', b''))
+        # A mapped arena enters the second segment. Read static bytes from
+        # that segment after explicit machine access and an ordinary call.
+        app = (b'fn flag(x){return !x}fn main(){byte_store(0,7)'
+               b'unsafe {# safety: this function owns byte zero\n'
+               b'byte_address(0,1)}write("Z")return flag(byte_load(0))}')
+        mixed = self.compile(app, profile)
+        self.check_loads(mixed, 65536, 0xa00240)
+        run = self.execute(mixed)
+        self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b'Z', b''))
+
+    def check_header_boundary(self, profile):
+        # Fixed prologue/body/return = 332. The three assignments below
+        # cost 87, 31 and 28 bytes. The final RET must survive an exact fit.
+        for end, adds, ones, copies, split in (
+                (65367, 744, 9, 1, 65536), (65368, 744, 0, 11, 65536),
+                (65369, 739, 24, 0, 131072)):
+            with self.subTest(code_end=end, profile=profile):
+                source = (b'fn main(){let x=0 ' + b'x=x+1 ' * adds +
+                          b'x=1 ' * ones + b'x=x ' * copies + b'return !x}')
+                image = self.compile(source, profile)
+                self.check_loads(image, split, 0x4000b0)
+                self.assertEqual(image[end-5:end], bytes.fromhex('41ffcfc9c3'))
+                self.assertFalse(any(image[end:split-168]))
+                run = self.execute(image)
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (0, b'', b''))
+
     def check_shift_faults_with_bang(self,profile):
         suffix=b'error[C0R-010]: shift count out of range; use 0..63\n'
         sources=[b'fn main(){return !(1<<64)}',
@@ -87,7 +165,9 @@ class NeverTests(unittest.TestCase):
                 result=self.execute(image)
                 self.assertEqual((result.returncode,result.stdout,result.stderr),
                                  (70,b'',prefix+suffix))
-                self.assertEqual(image[0x600c40:0x600c40+len(suffix)],suffix)
+                entry = 0xa00240 if b'byte_store' in source else 0x4000b0
+                runtime = self.check_loads(image, 65536, entry)
+                self.assertEqual(runtime[0xc40:0xc40+len(suffix)],suffix)
                 with Path(__file__).open('rb') as readonly:
                     failed=self.execute(image,stderr=readonly)
                 self.assertEqual((failed.returncode,failed.stdout),(74,b''))
@@ -542,6 +622,8 @@ class NeverTests(unittest.TestCase):
 
     def test_generation_never_and_bang_contract(self):
         for profile in (0,1):
+            self.check_header_boundary(profile)
+            self.check_compact_elf(profile)
             self.check_logical_prefix_chains(profile)
             self.check_negated_comparisons(profile)
             self.check_logical_guards(profile)

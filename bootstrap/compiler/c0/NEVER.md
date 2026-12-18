@@ -195,23 +195,21 @@ bottom startup likewise guards a returning callee without reading its RAX.
 The guard is defensive; invalid returning source bodies are still rejected.
 No unchecked optimizer `unreachable` promise is introduced.
 
-The shared bottom handler is at file0x600c00, its suffix at0x600c80 and the
-main guard stub at0x600d00, within existing shared-runtime padding. Mapped-arena
+Relative to the image base, the bottom handler is at `0x600c00`, its suffix
+at `0x600c80` and the main guard stub at `0x600d00`. Mapped-arena
 paths preserve the R14 arena base and existing controlled cleanup. In NQAF/13
 a chain of logical prefixes on an i64 needs at most one 23-byte sequence.
 A comparison can supply the bit directly. An enclosing condition or logical
 operator can use its own truth test instead.
-Bottom input emits only its reached child effects. Existing shared-runtime
-layout also makes small /13 programs roughly6MiB, even without stream I/O.
-Measured `fn main(){return !0}` emits6,309,440 bytes and recursive
-`fn main()->!{main()}` emits6,309,463 bytes under profile0. Bottom's lack of
-a value payload does not imply a compact executable; shared-layout compaction
-is a separate unimplemented backend improvement.
+Bottom input emits only its reached child effects. The
+[compact ELF layout](ELF_LAYOUT.md) omits unused whole blocks between
+the code and runtime on disk. The same machine addresses work for both
+layouts. Use the program headers to locate bytes in the file.
 
-These fixed shared regions are disjoint half-open file intervals. Existing
-shift diagnostic storage remains intact when /13 selects both features.
+These regions are disjoint half-open intervals relative to `0x400000`.
+Shift diagnostic storage remains intact when /13 selects both features.
 
-| Region | File interval |
+| Region | Relative virtual interval |
 | --- | --- |
 | Static byte write adapter | `[0x600b00,0x600b1a)` |
 | Shift fault adapter | `[0x600b80,0x600b91)` |
@@ -268,9 +266,9 @@ The last two columns describe the entire program with the default profile.
 | Expression | Extra bytes | Extra instructions | NQAF version | ELF bytes |
 | --- | ---: | ---: | ---: | ---: |
 | `x` | 0 | 0 | 3 | 24,588 |
-| `!x` | 23 | 5 | 13 | 6,309,452 |
+| `!x` | 23 | 5 | 13 | 83,532 |
 | `not x` | 23 | 5 | 9 | 6,309,452 |
-| `!!x` | 23 | 5 | 13 | 6,309,452 |
+| `!!x` | 23 | 5 | 13 | 83,532 |
 | `not not x` | 46 | 10 | 9 | 6,309,452 |
 | `x != 0` | 48 | 8 | 3 | 24,588 |
 
@@ -283,7 +281,7 @@ the normalized result. An even chain still needs a test, since `!!256` is 1.
 Adding `fn idle() -> ! { while 1 {} }` on a third line selects NQAF/13
 throughout. In that unit `not not x` also costs 23 bytes and 5 instructions.
 The other function deltas stay the same. All six executables then occupy
-6,309,463 bytes with either runtime profile. The fixed shared runtime layout
+83,543 bytes with either runtime profile. The 64 KiB block alignment
 absorbs the savings in function size as padding in these examples. Execution
 time requires a separate benchmark.
 
@@ -336,8 +334,8 @@ The last function keeps the entire example in /13 even when comparing
 against `return a>=b`. Measured from the first instruction through RET,
 `norm` shrank from 122 bytes and 25 instructions to 99 bytes and 20
 instructions, the same as the direct comparison. The complete example
-still occupies 6,309,463 bytes with the default profile and the three
-lines shown. Padding keeps the runtime at its fixed offset. Reformatting
+occupies 83,543 bytes with the default profile and the three
+lines shown. Padding keeps the second load aligned. Reformatting
 the source can change the length of embedded diagnostic locations.
 These are static sizes.
 
@@ -362,8 +360,8 @@ fn main(){return ready(0,0)}
 Compile each block separately. From entry through the last RET, `choose`
 went from 132 bytes and 27 instructions to 109 bytes and 22 instructions.
 `ready` went from 166 bytes and 35 instructions to 120 bytes and 25
-instructions. Each complete ELF still occupies 6,309,452 bytes with these
-line breaks. The savings are in executable instructions inside the function.
+instructions. Each complete ELF occupies 83,532 bytes with these
+line breaks. The instruction savings are inside the function.
 
 | Consumer | No prefix or even parity | Odd parity |
 | --- | --- | --- |

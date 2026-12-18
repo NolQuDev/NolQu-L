@@ -37,7 +37,8 @@ Capacities, B0, public version and explicit Safety boundaries remain unchanged.
 C0.39 adds immutable quoted bytes, inferred local i64/static-byte types and
 complete stdout writing through NQAF/12. Descriptors/payloads reside in RX for
 program lifetime; ordinary function parameters/returns remain i64. The shared
-stream-runtime layout currently costs roughly 6 MiB for a small write executable.
+stream-runtime layout still costs roughly 6 MiB for a small /12 write program.
+[NQAF/13](../../bootstrap/compiler/c0/ELF_LAYOUT.md) can omit unused blocks.
 The [contract](../../bootstrap/compiler/c0/STATIC_BYTES.md) requires fresh
 matched-pair generations, both48-method B/C oracles and platform qualification.
 Earlier receipts do not qualify changed bytes. General string/typed-signature

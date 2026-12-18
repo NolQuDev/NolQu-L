@@ -74,7 +74,7 @@ progress. Successful helpers preserve `rbp`, `rbx`, and `r12` through `r15`.
 
 ### Mapped Ownership And Native State
 
-Mapped startup at ELF offset `0x600600` reserves 32 aligned stack bytes above
+Mapped startup at image-relative offset `0x600600` reserves 32 aligned stack bytes above
 the existing process frame and every user frame. Preserved `r14` points to four
 private u64 words: mapping base at +0, acquired flag at +8, saved exit status at
 +16, and sticky failed-stderr flag at +24. These words consume no user slots.
@@ -82,6 +82,7 @@ The maximum 512-slot user frame still spans `[rbp-4096, rbp)` below that block.
 `rbx` holds the shared mapping base on all successful user/helper paths; fatal
 diagnostics may reuse `ebx`, so cleanup loads the base from private state.
 Profile-specific fatal suffix lengths use `r10d`, preserving `r14`.
+For /13, [file offsets can differ from image offsets](ELF_LAYOUT.md).
 
 The mapping is acquired before entering the existing signal setup/main path.
 Failed mmap never sets acquired, accesses the mapping or attempts munmap.

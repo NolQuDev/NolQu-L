@@ -16,6 +16,16 @@ conditions (NB01–NB09). NB10–NB12 require full-width truth tests, correct
 comparison predicates and agreement between the value saved on a short
 circuit and the branch that skips the right operand.
 
+The [ELF layout invariant E13](../../bootstrap/compiler/c0/ELF_LAYOUT.md)
+also runs inside the named Never contract. Check the actual load addresses,
+stack flags, positions of the last return and first runtime byte, static
+output, all startup routes and error handling. The three boundary cases end
+at offsets 65,367, 65,368 and 65,369 in each profile. The static payload
+exceeds 64 KiB. The failed-output tests cover a read-only descriptor and a
+file capped at one block. Check the public driver separately with
+`test_compact_tail_write_failure_preserves_published_executable`.
+Qualify both regenerated pairs.
+
 Qualification requires all 14 frontend and 18 backend tests and all earlier
 gates. Each actual B and C pair must pass 50 named tests in order. These
 include the previous 48 tests, the Never contract and the frontend bang

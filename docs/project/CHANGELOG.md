@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Omit unused 64 KiB blocks from NQAF/13 executables while preserving code
+  addresses and the calling convention. A program returning `!0` shrinks
+  from 6,309,440 to 83,520 bytes. Tools reading raw ELF files should use
+  [program headers](../../bootstrap/compiler/c0/ELF_LAYOUT.md) to locate the runtime.
+  NQAF/1 through /12 keep the previous file layout.
+- Recover 7,991 bytes of Core source capacity by selecting two runtime
+  output addresses once each. The [backend](../../bootstrap/compiler/c0/BACKEND.md)
+  keeps the same checked stores and the same NQAF limits.
+
 - Update the Linux test runner to MCP Python SDK 1.30.0 and check the
   installed dependencies before starting qualification. Compiler inputs stay unchanged.
 - Exclude local development instructions, checkpoints and ambiguous archive

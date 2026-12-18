@@ -57,11 +57,12 @@ Unsigned comparison also rejects every negative i64 count before CL masking.
 The result reuses the lowest consumed temporary. Code-start inherits the
 entire left subtree, so loop back-edges reevaluate both operands and effects.
 
-Only actual validated shifts add the17-byte fatal entry at ELF offset6294400
-and52-byte suffix at6294592, within existing spare output before source-prefix
+Only actual validated shifts add the 17-byte fatal entry at image offset 6294400
+and 52-byte suffix at 6294592, within existing spare output before source-prefix
 text. The entry selects the suffix and reuses the complete-write diagnostic
 handler. Profile1 keeps its live mapping ownership pointer intact for cleanup;
 no runtime arena is acquired merely because a shift exists.
+The [compact /13 layout](ELF_LAYOUT.md) changes their file offsets only.
 
 Source262144, token/node65536, compiler arena16MiB, output8MiB, frame4096/512
 slots, six arguments, active calls64, combined scopes64 and runtime arenas
