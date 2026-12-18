@@ -11,7 +11,7 @@ remain failed/unqualified on that host; they are not removed, replaced by mocks,
 or counted as passed. A Linux result is separate evidence for its recorded host.
 
 `.github/workflows/linux-qualification.yml` uses one Ubuntu24.04 x86_64 job.
-It runs on pull requests, pushes to Main/Dev/Stable (also lowercase main and ci/**),
+It runs on pull requests, pushes to Main/Dev/Stable/Testing (also lowercase main),
 and manual dispatch. Checkout
 and artifact upload are pinned to full verified commit SHAs. Contents access is
 read-only, checkout does not persist credentials, and no publication/deployment
@@ -25,7 +25,7 @@ The runner first verifies the actual Linux architecture, required executables,
 and a real shared inode with mutation through its second name. Failure produces
 a BLOCKED report and nonzero status before compiler gates. Required gates run
 sequentially: CI/publication/release controls, tracked-publication path validation,
-five existing hard-link methods, full make test,
+six hard-link methods, full make test,
 complete MCP discovery, runner/Android controls, finite native-boundary assurance
 and release metadata checks. Each command runs once. A later successful command
 cannot mask an earlier failure. Missing tools and unsupported checks are not PASS.
@@ -57,8 +57,15 @@ inherits GitHub repository settings; no permanent archive or numeric project
 retention policy is claimed. Download important failures into maintained evidence.
 
 Host dependencies: Ubuntu packages Bash/coreutils, make, Python/venv, NASM,
-GNU binutils, QEMU user-mode, Clang and LLVM; test packages MCP SDK1.29.0 and
-PyYAML6.0.3. NASM/GNU tools inspect/test and build only Reference Compiler R0;
+GNU binutils, QEMU user-mode, Clang and LLVM. The runner installs MCP SDK
+1.30.0 and PyYAML 6.0.3, then checks the resolved requirements with `pip check`.
+Before running the gates, the next qualification step checks that `python3`
+resolves to the interpreter in that same virtual environment.
+The [SDK maintenance release](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v1.30.0)
+includes fixes for HTTP, authentication and client schema handling. The project
+uses local stdio with its own test client and server. The dependency check
+detects missing or incompatible packages. Advisory review remains separate.
+NASM/GNU tools inspect/test and build only Reference Compiler R0;
 they are not canonical compiler stages. Python orchestrates tests and MCP.
 PyYAML parses the workflow in controls (MIT license); it has no compiler runtime
 role. System package versions and transitive Python dependencies are recorded

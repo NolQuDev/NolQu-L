@@ -116,10 +116,16 @@ def checked_assets(assets, expected):
     return checked
 
 
-def source_archive(root, revision, prefix):
-    if re.fullmatch('[A-Za-z0-9][A-Za-z0-9 ._-]*', prefix) is None:
-        raise ValueError('invalid archive prefix')
+def archive_policy(prefix):
     policy = load('release_publication_policy', ROOT / 'tools/check_publication.py')
+    if (policy.blocked_reason(prefix)
+            or re.fullmatch('[A-Za-z0-9][A-Za-z0-9 ._-]*', prefix) is None):
+        raise ValueError('invalid archive prefix')
+    return policy
+
+
+def source_archive(root, revision, prefix):
+    policy = archive_policy(prefix)
     payload = command(root, 'git', 'archive', '--format=tar', '--prefix=' + prefix + '/', revision)
     with tarfile.open(fileobj=io.BytesIO(payload), mode='r:') as stream:
         members = stream.getmembers()
@@ -150,9 +156,7 @@ def source_archive(root, revision, prefix):
 
 def source_zip(source, prefix):
     """Repackage verified source bytes; preserve regular-file modes and aliases."""
-    if re.fullmatch('[A-Za-z0-9][A-Za-z0-9 ._-]*', prefix) is None:
-        raise ValueError('invalid ZIP prefix')
-    policy = load('zip_publication_policy', ROOT / 'tools/check_publication.py')
+    policy = archive_policy(prefix)
     result = io.BytesIO()
     with tarfile.open(fileobj=io.BytesIO(source), mode='r:gz') as archive:
         members = archive.getmembers()
@@ -201,6 +205,7 @@ def source_zip(source, prefix):
 
 
 def bundle_archive(root, prefix):
+    archive_policy(prefix)
     tool = load('release_android_smoke', ROOT / 'tools/nql_android_smoke.py')
     with tempfile.TemporaryDirectory(prefix='nql-alpha-bundle-') as directory:
         bundle = Path(directory) / 'bundle'

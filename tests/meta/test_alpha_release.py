@@ -1,6 +1,7 @@
 """Alpha publication controls; no network or release mutation in tests."""
 import copy
 from contextlib import redirect_stdout
+import gzip
 import importlib.util
 import io
 import json
@@ -449,9 +450,41 @@ class AlphaReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.source_zip(source.getvalue(), '../escape')
 
+    def test_both_packagers_reject_nonportable_source_members(self):
+        m = self.module()
+        for name in ('draft/DEVELOPMENT_CHECKPOINT.md.', 'NOLQU-L-LONG-TERM.md ',
+                     'docs/NUL.md', 'docs/a?b.md', 'notes./public.md',
+                     'LPT2/public.md', 'docs/ctrl\x1f', 'dir\x7f/note.txt'):
+            source = io.BytesIO()
+            with tarfile.open(fileobj=source, mode='w') as archive:
+                archive.addfile(tarfile.TarInfo('root/' + name))
+            with self.subTest(name=name, format='tar'), \
+                    mock.patch.object(m, 'command', return_value=source.getvalue()), \
+                    self.assertRaisesRegex(ValueError, 'source archive path'):
+                m.source_archive(ROOT, 'HEAD', 'root')
+            with self.subTest(name=name, format='zip'), self.assertRaisesRegex(
+                    ValueError, 'source ZIP path'):
+                m.source_zip(gzip.compress(source.getvalue()), 'NolQu-L 1.0.0 alpha.1')
+        clean = io.BytesIO()
+        with tarfile.open(fileobj=clean, mode='w') as archive:
+            archive.addfile(tarfile.TarInfo('root/notes/com10.txt'))
+        with mock.patch.object(m, 'command', return_value=clean.getvalue()):
+            payload = m.source_archive(ROOT, 'HEAD', 'root')
+        with zipfile.ZipFile(io.BytesIO(m.source_zip(payload, 'release'))) as archive:
+            self.assertEqual(archive.namelist(), ['release/notes/com10.txt'])
+        for prefix in ('NUL', 'aux.txt', 'release.', 'release '):
+            for packager, args in ((m.source_archive, (ROOT, 'HEAD')),
+                                   (m.source_zip, (payload,)),
+                                   (m.bundle_archive, (ROOT,))):
+                with self.subTest(prefix=prefix, packager=packager.__name__), \
+                        self.assertRaisesRegex(ValueError, 'prefix'):
+                    packager(*args, prefix)
+
     def test_zip_rejects_private_duplicate_and_escaping_tar_members(self):
         m = self.module()
         for names in [('root/AGENTS.md',), ('root/../escape',),
+                      ('root/NOLQU-L-LONG-TERM.md',), ('root/NOLQU-L-MODUL-EXAMPLE.md',),
+                      ('root/docs/project/DEVELOPMENT_CHECKPOINT.md',),
                       ('root/a', 'root/a'), ('root/a', 'other/b')]:
             source = io.BytesIO()
             with tarfile.open(fileobj=source, mode='w:gz') as archive:
