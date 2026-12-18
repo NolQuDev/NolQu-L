@@ -199,12 +199,19 @@ class NeverTests(unittest.TestCase):
         bottom = b"fn stop() -> ! {\n    return 7\n}\nfn main() { return 0 }\n"
         result = self.reject(bottom, profile=profile)
         self.assertEqual(result.stderr,
-                         b"input:2:5: error[C0B-013]: invalid bottom contract; "
-                         b"verify signature and nonreturning paths\n")
+                         b"input:2:5: error[C0B-013]: return expression has type i64 "
+                         b"in a -> ! function\n")
+
+        fallthrough = (b"fn stop(x) -> ! {\n    if !x { stop(0) }\n}\n"
+                       b"fn main() { return 0 }\n")
+        result = self.reject(fallthrough, profile=profile)
+        self.assertEqual(result.stderr,
+                         b"input:3:1: error[C0B-013]: a -> ! function may reach "
+                         b"its closing brace\n")
 
     def test_strict_bottom_composition(self):
         for expression in [b'halt()+1',b'1+halt()',b'-halt()',b'~halt()',
-                           b'not halt()',b'write(halt())',b'f(1,halt())']:
+                           b'not halt()',b'!!halt()',b'write(halt())',b'f(1,halt())']:
             for profile in (0,1):
                 self.depth_fault(b'fn halt()->!{halt()}fn f(a,b){return a+b}'
                                  b'fn main(){return '+expression+b'}',profile)
@@ -405,7 +412,8 @@ class NeverTests(unittest.TestCase):
             rejected=run_native(self.backend,wire)
             self.assertEqual(rejected.returncode,1,rejected.stderr)
             self.assertEqual(rejected.stdout,b'')
-            self.assertIn(b'error[C0B-013]:',rejected.stderr)
+            self.assertIn(b'error[C0B-013]: invalid bottom contract; '
+                          b'verify signature and nonreturning paths\n', rejected.stderr)
             for comment in (b'#',b'//'):
                 for comment_source in (b'fn'+comment+b' bad X\nmain()->!{main()}',
                                        b'fn main()->'+comment+b' bad X\n!{main()}'):
@@ -534,6 +542,9 @@ class NeverTests(unittest.TestCase):
 
     def test_generation_never_and_bang_contract(self):
         for profile in (0,1):
+            self.check_logical_prefix_chains(profile)
+            self.check_negated_comparisons(profile)
+            self.check_logical_guards(profile)
             self.check_literal_if_flow(profile)
             self.check_negated_literal_loop(profile)
             self.check_return_diagnostic_for_signature(profile)
@@ -556,6 +567,169 @@ class NeverTests(unittest.TestCase):
             self.check_shift_faults_with_bang(profile)
         self.test_bottom_main_fallthrough_guard()
         self.test_comment_and_quoted_headers_cannot_supply_a_contract()
+
+    def check_logical_prefix_chains(self, profile):
+        # Derive main from the entry CALL. Check through RET so an extra test
+        # or a truncated operand cannot hide behind a correct exit status.
+        load = bytes.fromhex('488b85f8ffffff')
+        store = bytes.fromhex('488985f8ffffff')
+        zero = load + bytes.fromhex('4885c0 0f94c0 0fb6c0') + store
+        nonzero = load + bytes.fromhex('4885c0 0f95c0 0fb6c0') + store
+        prologue = bytes.fromhex('554889e54881ec0010000041ffc7')
+        literal = bytes.fromhex('48b8') + struct.pack('<q', 1 << 32) + store
+        tail = load + bytes.fromhex('41ffcfc9c3')
+        for prefix, version, code, want in (
+                (b'!!', 13, nonzero, 1), (b'!not !', 13, zero, 0),
+                (b'!' * 256, 13, nonzero, 1), (b'not not ', 9, zero + zero, 1)):
+            with self.subTest(prefix=prefix, profile=profile):
+                source = b'fn main(){return ' + prefix + b'4294967296}'
+                wire = run_native(self.frontend, encode_profile_source(source) if profile else source)
+                self.assertEqual((wire.returncode, wire.stderr, wire.stdout[4]), (0, b'', version))
+                image = run_native(self.backend, wire.stdout)
+                self.assertEqual((image.returncode, image.stderr), (0, b''))
+                entry = struct.unpack_from('<Q', image.stdout, 24)[0] - 0x400000
+                call = image.stdout.index(bytes.fromhex('4531ffe8'), entry, entry + 62) + 3
+                main = call + 5 + struct.unpack_from('<i', image.stdout, call + 1)[0]
+                body = prologue + literal + code + tail
+                self.assertEqual(image.stdout[main:main + len(body)], body)
+                result = self.execute(image.stdout)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (want, b'', b''))
+
+        # Re-evaluate the loop operand once per visit, preserve both branch
+        # directions and keep the skipped bottom call out of the result path.
+        source = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                  b'fn main(){let n=2 while !!tap(n){n=n-1}'
+                  b' return !!(!!tap(0) or !!!tap(0)) or !!halt()}')
+        result = self.execute(self.compile(source, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'TTTTT', b''))
+        self.reject(b'fn main(){return 1 or !!"bad"}', b'C0B-012', profile)
+
+    def check_negated_comparisons(self, profile):
+        # Compare all six signed predicates and both prefix parities with
+        # their direct spellings. Keep the same /13 unit and fault locations.
+        pairs = [(-2**63, 2**63 - 1), (2**32, 2**32), (2**63 - 1, -2**63)]
+        expected = bytes(bit for a, b in pairs
+                         for value in (a < b, a <= b, a > b, a >= b, a == b, a != b)
+                         for bit in (not value, value))
+        calls = ' '.join(f'record({a},{b})' for a, b in pairs)
+        source = 'fn idle()->!{idle()}fn record(a,b){'
+        direct = source
+        for i, (op, inverse) in enumerate((('<', '>='), ('<=', '>'), ('>', '<='),
+                                            ('>=', '<'), ('==', '!='), ('!=', '=='))):
+            for j, (prefix, want) in enumerate((('!', inverse), ('!not ', op))):
+                expression = f'{prefix}(a{op}b)'
+                predicate = f'a{want}b'.ljust(len(expression))
+                source += f'byte_store({2*i+j},{expression})'
+                direct += f'byte_store({2*i+j},{predicate})'
+        tail = 'return output_write(0,12)}fn main(){' + calls + 'return 0}'
+        image = self.compile((source + tail).encode(), profile)
+        result = self.execute(image)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, expected, b''))
+        self.assertTrue(image == self.compile((direct + tail).encode(), profile),
+                        'negated comparison differs from its direct predicate')
+
+        # Loop back-edges must include both operands. The outer NOT owns
+        # the short-circuit exit even when it emits no instructions.
+        loop = (b'fn left(x){write("L")return x}fn right(){write("R")return 0}'
+                b'fn halt()->!{halt()}fn main(){let n=2 '
+                b'while !(left(n)<=right()){n=n-1}'
+                b'return !!!(left(n)!=right()) or halt()}')
+        result = self.execute(self.compile(loop, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'LR'*4, b''))
+        # A bitwise operation breaks the chain. The NOT in !a!=b belongs to a.
+        reset = b'fn main(){let a=2 let b=1 return 2*!(~(a==b)) + (!a!=b)}'
+        result = self.execute(self.compile(reset, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'', b''))
+        self.depth_fault(b'fn halt()->!{halt()}fn main(){return !(halt()==write("X"))}', profile)
+        self.reject(b'fn main(){return 1 or !("X"==0)}', b'C0B-012', profile)
+
+        # Neither inversion nor suppression may be supplied on the wire.
+        sample = b'fn main(){return !(1==2)}'
+        wire = self.source_wire(sample, profile)
+        _, nodes = decode_nqaf(wire)
+        for kind in (24, 54):
+            position = next(i for i, node in enumerate(nodes) if node[0] == kind)
+            forged = bytearray(wire)
+            forged[32 + len(sample) + 32 * position + 3] = 1
+            rejected = run_native(self.backend, bytes(forged))
+            self.assertEqual((rejected.returncode, rejected.stdout), (1, b''))
+            self.assertIn(b'error[C0B-002]', rejected.stderr)
+
+    def check_logical_guards(self, profile):
+        # Keep source locations fixed. The final declaration selects /13
+        # even for the unprefixed control. Exercise all four truth pairs.
+        source = (b'fn gate(x,y){if @x{return @x and @y}while @y{return @x or @y}return 7}'
+                  b'fn main(){return gate(0,0)+2*gate(0,4294967296)'
+                  b'+4*gate(4294967296,0)+8*gate(4294967296,4294967296)}'
+                  b'fn idle()->!{while 1{}}')
+        plain = self.compile(source.replace(b'@', b'     '), profile)
+        entry = struct.unpack_from('<Q', plain, 24)[0] - 0x400000
+        call = plain.index(bytes.fromhex('4531ffe8'), entry, entry + 62) + 3
+        main = call + 5 + struct.unpack_from('<i', plain, call + 1)[0]
+        gate = plain.index(bytes.fromhex('554889e54881ec0010000041ffc7'), entry, main)
+        # Odd prefixes invert IF/WHILE and the two skip branches, plus
+        # the SETNE on each of the four value-producing logical edges.
+        inverted = bytearray(plain)
+        for pattern, count in (('0f84', 3), ('0f85', 1), ('0f95c0', 4)):
+            op = bytes.fromhex(pattern)
+            self.assertEqual(plain.count(op, gate, main), count)
+            pos = gate
+            for _ in range(count):
+                pos = plain.index(op, pos, main)
+                inverted[pos + 1] ^= 1
+                pos += len(op)
+        for prefix, expected, status in ((b'!    ', inverted, 61), (b'!not ', plain, 17)):
+            image = self.compile(source.replace(b'@', prefix), profile)
+            result = self.execute(image)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, b'', b''))
+            self.assertTrue(image == expected, 'logical guard emitted a redundant or wrong test')
+
+        # Parent ID 256 has a zero low byte. Missing that guard negates
+        # the left value twice and skips the right operand.
+        wide = b'fn main(){return ' + b'!' * 251 + b'0 and !0}'
+        _, nodes = decode_nqaf(self.source_wire(wide, profile))
+        self.assertEqual(nodes[255][0], 52)
+        result = self.execute(self.compile(wide, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'', b''))
+
+        # Re-enter at the call and keep skipped effects and faults skipped.
+        loop = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                b'fn main(){let n=0 while !tap(n){n=n+1}'
+                b'if !tap(n) and !(1/0){return 9}return !tap(0) or !halt()}')
+        result = self.execute(self.compile(loop, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b'TTTT', b''))
+
+        # A completed join is a new LHS. Its RHS parity must not invert
+        # the next guard, even when that RHS was skipped at runtime.
+        nested = (b'fn tap(x){write("T")return x}fn halt()->!{halt()}'
+                  b'fn main(){let a=(!0 and !tap(0)) or halt() '
+                  b'let b=(!1 or !tap(1)) and halt() '
+                  b'let c=(!0 or !tap(1)) or halt() return a+2*b+4*c}')
+        result = self.execute(self.compile(nested, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (5, b'TT', b''))
+
+        # Arguments run before the call. Only the RHS inside a logical
+        # expression can be skipped by its left operand.
+        eager = (b'fn ready(busy,failed){return !busy and !failed}'
+                 b'fn main(){return ready(1,write("T")) + (!1 and !write("X"))}')
+        result = self.execute(self.compile(eager, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'T', b''))
+        self.depth_fault(b'fn h()->!{h()}fn main(){return !0 and !h()}', profile)
+        self.reject(b'fn main(){return !0 or !"bad"}', b'C0B-012', profile)
+
+        # Swap the two literal owners. Both references still point back
+        # and every child has one owner, but NOT now skips its operand.
+        source = b'fn main(){return 1 and !0}'
+        wire = bytearray(self.source_wire(source, profile))
+        _, nodes = decode_nqaf(wire)
+        self.assertEqual([(n[0], n[4], n[5]) for n in nodes[3:5]],
+                         [(54, 3, 0), (52, 2, 4)])
+        first = 32 + len(source)
+        struct.pack_into('<I', wire, first + 3*32 + 12, 2)
+        struct.pack_into('<I', wire, first + 4*32 + 12, 3)
+        rejected = run_native(self.backend, bytes(wire))
+        self.assertEqual((rejected.returncode, rejected.stdout), (1, b''))
+        self.assertTrue(rejected.stderr.startswith(b'input:1:24: error[C0B-002]:'))
 
     def check_literal_if_flow(self, profile):
         programs = (

@@ -8,7 +8,12 @@ historical checkpoints.
 
 ## NolQu-L Today
 
-NolQu-L now has two deliberately separate implementation tracks:
+Systems Programming and Assembly-Level Systems Programming share a language,
+type system and compiler architecture. A program can combine ordinary control
+flow with explicit machine operations. Balanced, Safe and Unsafe describe the
+separate [NolQu-L Safety model](../language/DESIGN_PRINCIPLES.md#three-safety-modes).
+
+The repository maintains two compiler implementations.
 
 - a canonical machine bootstrap beginning at raw x86_64 Linux ELF bytes
 - Reference Compiler R0, the existing NASM implementation used for current
@@ -122,16 +127,16 @@ names. Bounds faults exit 70 with a source location; I/O faults exit 74. No heap
 opened descriptors, libc or host linker is introduced. See
 `bootstrap/compiler/c0/RUNTIME_IO.md` for the ABI, diagnostics and regression gates.
 
-At the completed C0.31 checkpoint, source/token/node capacity rose to
-262144/65536/65536, with checked u32
-NQAF/5 storage, separates native frame slots from global node IDs, and carries
-the compiler's 16 MiB RW/NX profile explicitly. Default programs retain 64 KiB.
-Both complete current sources (63904/165737 bytes) compile through B0 -> A -> B
--> C; B/C frontend and backend pairs are individually byte-identical. Fresh
-preinstallation gates pass, including 1076 main gates, 46 MCP tests, the real
-215-check generation proof and preserved predecessor behavior. The reviewed
-B0/frontend/backend seeds and pins are installed coherently; the exact final
-postinstallation run passed the same eight commands without timeout or skip. See
+At the C0.31 checkpoint, capacity rose to 262,144 source bytes, 65,536 tokens
+and 65,536 nodes. NQAF/5 introduced checked u32 storage and an explicit
+compiler profile with 16 MiB RW/NX. The backend separated native frame slots
+from global node IDs. Default programs retained 64 KiB.
+Both C0.31 sources (63,904 and 165,737 bytes) compiled through B0 → A → B → C.
+For each component, B and C were byte-identical. The preinstallation checks
+passed, including 1,076 main gates, 46 MCP tests, the 215-check generation
+proof and predecessor behavior. After installation of the reviewed B0,
+frontend and backend seeds and pins, the same eight commands passed without
+timeout or skip. See
 [`CAPACITY.md`](../../bootstrap/compiler/c0/CAPACITY.md). This is component
 generation, not Full Compiler or full self-hosting. The additive toolchain access
 implementation now exposes these same components through public `nqlc`, project
@@ -191,10 +196,11 @@ the exact current contract and its safety/verification limits.
 
 ## Main Architectural Debt
 
-- The active AST backend has i64 and immutable static bytes in one compilation unit. Modules
-  and the Full Compiler remain missing; public CLI/project/MCP access to the
-  experimental C0.40 subset is implemented, with capacity and explicit byte/stream/native
-  profiles bounded as above
+- The active AST backend checks i64, immutable static bytes and
+  [bottom](../../bootstrap/compiler/c0/NEVER.md#type-and-flow-rules) within one
+  compilation unit. Bottom carries no value. The CLI, project tools and MCP
+  expose the experimental C0.40 subset with the bounds above. Modules and
+  the Full Compiler remain unimplemented.
 - C0.25's older 49-byte token-table helper assumes complete tokenizer output;
   it does not validate short input framing and is not the new source frontend
 - C0 does not yet emit a Full Compiler from canonical compiler source
@@ -206,18 +212,24 @@ Use the tested [canonical toolchain access](../compiler/CANONICAL_TOOLCHAIN.md)
 as the foundation for full NolQu-L toolchain migration. Preserve each qualified
 matched source/seed/pin/proof set and failed evidence while resolving the
 historical comparison-backend SIGKILL and remaining stable/security gaps.
-The former 8192-byte/u16 blocker was resolved by C0.31. C0.40 frontend/backend
-sources measure 97,051 and 250,260 bytes. The compiler profile produces 21,455
-and 59,143 tokens, and 18,693 and 49,622 nodes, respectively, through u32
-NQAF/5. Both fit the unchanged262144-byte,
-65536-token/node bounds; changed component pairs require fresh complete-source
-generation/platform qualification. Static bytes cannot yet cross ordinary i64
-parameter/return boundaries. Default programs keep
-64 KiB byte storage; the explicit compiler profile maps 16 MiB RW/NX. These
-component facts do not establish a general-purpose type/module system or Full
-Compiler. Preserve the B0-built boundary and existing C0.25 emitter gates. R0
-remains the compatibility oracle; LLVM parity growth is no longer a project
-objective. Full Compiler, self-hosting and Verified status remain false.
+The former 8,192-byte/u16 limit was resolved by C0.31. With the compiler
+profile, the [C0.40 sources at `41602195`](https://github.com/NolQuDev/NolQu-L/tree/4160219568561c36cb4d4150ada873cc03026fc4/bootstrap/compiler/c0)
+produce NQAF/5 with 32-bit fields. The same frontend selects NQAF/13 for
+programs using prefix `!` or a `-> !` result.
+
+| Compiler input | Source bytes | Tokens | Nodes |
+| --- | ---: | ---: | ---: |
+| `frontend.nql` | 98,320 | 21,664 | 18,865 |
+| `backend.nql` | 253,041 | 59,617 | 49,986 |
+| Limit per input | 262,144 | 65,536 | 65,536 |
+
+Changes to the component pair require fresh [generation and host checks](VALIDATION.md#c040-bottom-and-bang-qualification-contract).
+Static bytes cannot cross ordinary i64 parameter or return boundaries.
+Default programs keep 64 KiB of byte storage. The explicit compiler profile
+maps 16 MiB RW/NX. Preserve the B0-built boundary and the C0.25 emitter gates.
+R0 remains the compatibility oracle. LLVM parity growth is no longer a project
+objective. A general type and module system, the Full Compiler, formal
+self-hosting and Verified `nqlc` remain unimplemented.
 
 ## Completed C0.31 Access Checkpoint — 2026-10-24
 

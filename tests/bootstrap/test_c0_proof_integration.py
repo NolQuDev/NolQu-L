@@ -12,7 +12,10 @@ from unittest import mock
 import test_c0_component_generations as generations
 
 
-SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
+REQUIRED_SELECTORS = (
+    "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
+    "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
+)
 
 
 class GenerationProofIntegrationTests(unittest.TestCase):
@@ -29,9 +32,9 @@ class GenerationProofIntegrationTests(unittest.TestCase):
         self.runner.write_text("#!" + sys.executable + "\n" + textwrap.dedent('''
             import os, pathlib, sys
             selectors = sys.argv[sys.argv.index('-v') + 1:]
-            if os.environ.get('PROOF_REQUIRE_NEVER') == '1':
-                if 'test_c0_never.NeverTests.test_generation_never_and_bang_contract' not in selectors:
-                    print('missing required Never selector', file=sys.stderr)
+            for required in os.environ.get('PROOF_REQUIRED_SELECTORS', '').split():
+                if selectors.count(required) != 1:
+                    print('expected one occurrence of', required, file=sys.stderr)
                     sys.exit(73)
             native = pathlib.Path(os.environ['C032_NATIVE_EVIDENCE_DIR'])
             native.mkdir()
@@ -66,10 +69,11 @@ class GenerationProofIntegrationTests(unittest.TestCase):
             self.case.run_generation_oracles("B", self.pair if pair is None else pair)
 
     def test_producer_runs_named_never_oracle_with_generated_pair(self):
-        self.invoke(PROOF_REQUIRE_NEVER="1")
+        self.invoke(PROOF_REQUIRED_SELECTORS=" ".join(REQUIRED_SELECTORS))
         receipt = self.case.evidence.receipt
         oracle = receipt["oracles"][0]
-        self.assertIn(SELECTOR, oracle["selectors"])
+        for selector in REQUIRED_SELECTORS:
+            self.assertEqual(oracle["selectors"].count(selector), 1)
         self.assertEqual(oracle["generation"], "B")
         for component, path in self.pair.items():
             self.assertEqual(oracle["environment"]["C0_" + component.upper()], str(path))

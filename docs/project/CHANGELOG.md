@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+- Reuse the existing test in `if !x`, `while !!x` and on either side of
+  `and` or `or` in canonical NQAF/13. Each removed normalization saves
+  23 bytes and five x86_64 instructions. Short-circuit order is unchanged.
+  [Logical guards](../../bootstrap/compiler/c0/NEVER.md#negation-in-conditions-and-logical-expressions)
+- Use the comparison's own result for `!(a < b)`, `!!(a != b)` and other
+  logical prefix chains around integer comparisons in canonical NQAF/13.
+  This saves 23 bytes per chain and preserves operand order.
+  [Comparison code generation](../../bootstrap/compiler/c0/NEVER.md#negating-a-comparison)
+- Emit one 64-bit truth test for a chain of `!` and `not` on a general i64
+  operand in NQAF/13. For `!!x` the x86_64 sequence shrinks from 46 bytes to 23.
+  Earlier formats keep their existing machine code.
+  [Code size and evaluation order](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
+- Point to a misplaced `!` after an expression and show the spellings for
+  negation and inequality in the canonical parser's `C0P-007` diagnostic.
+  Require the token boundary test in both generation reports and verify
+  its position alongside the Never contract in MCP.
+  [Operator examples](../language/LANGUAGE.md#using--in-canonical-core)
+- Distinguish an `i64` return expression from a possible fallthrough in
+  canonical `-> !` functions. Both use `C0B-013`. The first points to
+  `return` and the second points to the closing brace.
+  [C0.40 return diagnostics](../../bootstrap/compiler/c0/NEVER.md#nqaf13-and-validation-boundary)
+- Explain when changing `!` to `not` selects an earlier return checker.
+  Cover the spelling change in a cached canonical project, including the
+  diagnostic from `nql run` and preservation of the last working executable.
+  [Examples in the language guide](../language/LANGUAGE.md#using--in-canonical-core)
+- Document the measured x86_64 code sizes for `!!x` and `x != 0`, including
+  the effect of format selection on a complete two-function executable.
+  [C0.40 normalization costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
+
 ## 1.0.0-alpha.2 - 2026-12-05
 
 Second development Alpha for x86_64 Linux. Upgrade the canonical Core

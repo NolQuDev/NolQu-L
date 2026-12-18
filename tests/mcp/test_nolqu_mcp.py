@@ -17,6 +17,10 @@ from unittest import mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MCP_SOURCE = REPO_ROOT / "tools" / "nolqu_mcp.py"
+C040_GENERATION_SELECTORS = (
+    "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
+    "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
+)
 
 
 def unittest_transcript(selectors):
@@ -3093,8 +3097,8 @@ class RemainderProofTests(unittest.TestCase):
                      *ShiftProofTests.OLD_SELECTORS[4:])
     REVIEWED_SELECTORS = (*OLD_SELECTORS[:5], REMAINDER_SELECTOR, *OLD_SELECTORS[5:])
     STATIC_SELECTOR = "test_c0_static_bytes.StaticBytesTests.test_generation_static_bytes_contract"
-    NEVER_SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
-    CURRENT_SELECTORS = (*REVIEWED_SELECTORS[:6], STATIC_SELECTOR, NEVER_SELECTOR, *REVIEWED_SELECTORS[6:])
+    CURRENT_SELECTORS = (*REVIEWED_SELECTORS[:6], STATIC_SELECTOR,
+                         *C040_GENERATION_SELECTORS, *REVIEWED_SELECTORS[6:])
 
     setUp = NolQuMcpCoreTests.setUp
     tearDown = NolQuMcpCoreTests.tearDown
@@ -3281,15 +3285,13 @@ class RemainderProofTests(unittest.TestCase):
             suite.write_text(original)
 
         generation = self.root / "tests/bootstrap/test_c0_component_generations.py"
-        with self.subTest(contract="complete-49-ordered-selectors"):
-            try:
-                actual = self.mcp._c037_generation_oracles()
-            except ValueError as error:
-                self.fail("complete old46 plus named remainder selector was rejected: " + str(error))
+        with self.subTest(contract="complete-50-ordered-selectors"):
+            actual = self.mcp._c037_generation_oracles()
             self.assertEqual(actual, self.CURRENT_SELECTORS)
-            self.assertEqual(len(actual), 49)
+            self.assertEqual(len(actual), 50)
             self.assertEqual(actual[5], self.REMAINDER_SELECTOR)
-            self.assertEqual(tuple(x for x in actual if x not in (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, self.NEVER_SELECTOR)), self.OLD_SELECTORS)
+            additions = (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, *C040_GENERATION_SELECTORS)
+            self.assertEqual(tuple(x for x in actual if x not in additions), self.OLD_SELECTORS)
         wrong_order = list(self.CURRENT_SELECTORS)
         wrong_order[4], wrong_order[5] = wrong_order[5], wrong_order[4]
         old_victim = self.CURRENT_SELECTORS.index(
@@ -3514,10 +3516,10 @@ class StaticBytesProofTests(unittest.TestCase):
     def test_generation_requires_new_named_static_oracle_and_all_old_ones(self):
         NolQuMcpCoreTests.c031_probe_fixture(self)
         consumer = self.mcp._c037_generation_oracles
-        current = (*self.SELECTORS[:7], NeverProofTests.SELECTOR, *self.SELECTORS[7:])
+        current = (*self.SELECTORS[:7], *C040_GENERATION_SELECTORS, *self.SELECTORS[7:])
         self.assertEqual(consumer(), current)
-        self.assertEqual(len(consumer()), 49)
-        self.assertEqual(tuple(s for s in consumer() if s != NeverProofTests.SELECTOR), self.SELECTORS)
+        self.assertEqual(len(current), 50)
+        self.assertEqual(tuple(s for s in current if s not in C040_GENERATION_SELECTORS), self.SELECTORS)
         file = self.root / "tests/bootstrap/test_c0_component_generations.py"
         original = file.read_text()
         replacement = list(current)
@@ -3571,9 +3573,8 @@ class NeverProofTests(unittest.TestCase):
     tearDown = NolQuMcpCoreTests.tearDown
     c031_probe_fixture = NolQuMcpCoreTests.c031_probe_fixture
     machine_fixture = NativeProofTests.machine_fixture
-    SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
     OLD_SELECTORS = StaticBytesProofTests.SELECTORS
-    SELECTORS = (*OLD_SELECTORS[:7], SELECTOR, *OLD_SELECTORS[7:])
+    SELECTORS = (*OLD_SELECTORS[:7], *C040_GENERATION_SELECTORS, *OLD_SELECTORS[7:])
     FLAGS = ("never_verified", "logical_bang_verified")
     FRONTEND_METHODS = (
         "test_bang_and_never_signature_wire",
@@ -3735,17 +3736,30 @@ class NeverProofTests(unittest.TestCase):
 
     def test_never_named_selector_retains_exact_old48(self):
         self.c031_probe_fixture()
-        self.assertEqual(self.mcp._c037_generation_oracles(), self.SELECTORS)
-        self.assertEqual(len(self.SELECTORS), 49)
-        self.assertEqual(tuple(s for s in self.SELECTORS if s != self.SELECTOR), self.OLD_SELECTORS)
+        actual = self.mcp._c037_generation_oracles()
+        self.assertEqual(actual, self.SELECTORS)
+        self.assertEqual(len(actual), 50)
+        self.assertEqual(tuple(s for s in actual if s not in C040_GENERATION_SELECTORS), self.OLD_SELECTORS)
 
     def test_never_missing_selector_cannot_validate_consistent_old_receipt(self):
         receipt = NativeProofTests.generation_fixture(self)
-        ShiftProofTests.rewrite_generation_inventory(self, receipt, self.OLD_SELECTORS)
-        self.observe("missing-selector", receipt)
-        with mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
-            with self.assertRaisesRegex(ValueError, "oracle"):
-                self.mcp._c031_validate(self.receipt_path.parent.parent, self.before)
+        never, bang = C040_GENERATION_SELECTORS
+        variants = {
+            "missing-both": (),
+            "missing-never": (bang,),
+            "missing-bang": (never,),
+            "reordered": (bang, never),
+            "duplicate": (never, never),
+            "replacement": (never, "test_c0_never_frontend.NeverFrontendTests.test_bad_return_annotations"),
+        }
+        for label, pair in variants.items():
+            selectors = (*self.OLD_SELECTORS[:7], *pair, *self.OLD_SELECTORS[7:])
+            ShiftProofTests.rewrite_generation_inventory(self, receipt, selectors)
+            self.observe(label, receipt)
+            # Isolate the reviewed names even when the source and both transcripts agree.
+            with self.subTest(variant=label), mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
+                with self.assertRaisesRegex(ValueError, "invalid reviewed oracle set"):
+                    self.mcp._c031_validate(self.receipt_path.parent.parent, self.before)
 
     def test_never_required_input_cannot_disappear_from_dynamic_catalog(self):
         self.c031_probe_fixture()

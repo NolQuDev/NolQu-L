@@ -707,6 +707,16 @@ fn main() {
         pos = pos + ((temp != 0) + 2 * (active == 14) + 2 * (active == 18)) * ok
     }
 
+    # A failed parse leaves pos on the offending token. Kind 54 spells either
+    # "not" or "!"; only the one-byte spelling gets the operator-position hint.
+    temp = (ok == 0) * (byte_load(1180163) == 7)
+    while temp {
+        index = 327680 + pos * 12
+        active = (byte_load(index) == 54) * (byte_load(index + 8) == 1)
+        byte_store(1180163, 7 + 11 * active)
+        temp = 0
+    }
+
     # Resolve exact global user shadows before classifying any call.
     # Class bytes describe names only; they never carry permission or scope.
     pos = 0
@@ -2269,6 +2279,23 @@ fn main() {
     }
     error_write(pos + 1, (6557728 - pos) * (ok == 0))
     index = byte_load(1180163)
+    # Slot 18 is the spelling-specific C0P-007. Unpack its little-endian
+    # words only when reporting this error. The public code and span are shared.
+    # : error[C0P-007]: unexpected ! after an operand; use !x or a != b
+    byte_store(6558614, 66)
+    pos = 0
+    temp = 0
+    while (index == 18) * (pos < 66) {
+        kind = pos / 8
+        ch = 6589451742132641850 * (kind == 0) + 6716890352723177539 * (kind == 1) + 7309474572262514746 * (kind == 2)
+        ch = ch + 6998630243940791395 * (kind == 3) + 2336912048637965414 * (kind == 4) + 4279666910718947439 * (kind == 5)
+        ch = ch + 2339656429443708192 * (kind == 6) + 2323049405745230447 * (kind == 7) + 2658 * (kind == 8)
+        active = pos == kind * 8
+        temp = temp * (active == 0) + ch * active
+        byte_store(6560872 + pos, temp)
+        temp = temp / 256
+        pos = pos + 1
+    }
     error_write(6558696 + (index - 1) * 128, byte_load(6558596 + index) * (ok == 0))
     return ok == 0
 }

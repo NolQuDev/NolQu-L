@@ -181,7 +181,31 @@ Select the experimental C0.40 frontend and backend with `nqlc --backend canonica
 
 The built-in `write` returns an `i64` byte count. `!write("")` gives `1`.
 `!!write("\0")` writes one NUL byte and gives `1`. Applying `!` directly to
-`""` produces the type diagnostic `C0B-012`. Postfix `x!` and `x!!` are syntax errors.
+`""` produces the type diagnostic `C0B-012`. For `x!` and `x!!`, the
+parser points to the first misplaced `!` with `C0P-007`. Write `!x` for
+negation or `!!x` to normalize an integer. To compare two values, write
+`x != y` with adjacent punctuation. In `x!==y`, the lexer consumes `!=`
+first, so the extra `=` receives the missing-operand diagnostic `C0P-006`.
+
+In NQAF/13, a chain such as `!!x` or `!not x` uses one full-width truth
+test. The operand still runs once. For example, `!!write("ok")` writes
+two bytes once and returns 1 on success. Earlier formats keep their
+original code for `not not x`.
+
+Use parentheses to negate a comparison. With `a = 2` and `b = 1`,
+`!(a != b)` gives 0, while `!a != b` compares 0 with 1 and gives 1.
+In NQAF/13 the compiler emits `!(a < b)` as `a >= b` and `!!(a < b)` as
+`a < b`. Both operands still run once, left to right, when both return.
+
+In `if !busy and !failed { return 1 }`, a nonzero `busy` skips the test of
+`failed`. A zero `busy` lets the second test decide. Prefixes on either
+side of `and` or `or`, or directly in an `if` or `while` condition, can use
+the existing truth test. The compiler still checks the types and permissions
+of skipped code.
+
+[Logical guards](../../bootstrap/compiler/c0/NEVER.md#negation-in-conditions-and-logical-expressions) ·
+[Negating a comparison](../../bootstrap/compiler/c0/NEVER.md#negating-a-comparison) ·
+[Machine costs](../../bootstrap/compiler/c0/NEVER.md#cost-of-testing-and-normalizing-an-i64)
 
 A call to `idle()` produces no value. In `1 or idle()`, short-circuit evaluation
 returns `1` without making the call. A body declared `-> !` that can fall through
@@ -196,6 +220,28 @@ In NQAF/13 the same literal rule applies to `if`. A function ending with
 is false, so the function needs a result on the path past the conditional.
 Both branches still undergo type, name and permission checks. A call in a
 guard runs with its usual effects.
+
+When `stop()` is declared `-> !`, the expression `!0 and stop()` always
+calls it. C0.40 still gives the `and` expression type `i64`, so writing
+`return !0 and stop()` inside another `-> !` function reports `C0B-013`
+at `return`. Write `stop()` directly when the call is unconditional.
+For a conditional call, account for every path where the condition is
+false. The diagnostic at a closing brace means execution could reach
+the end of the function.
+
+The choice between `!` and `not` can matter when a function ends at an
+`if`. A prefix `!` or a result declaration `-> !` selects NQAF/13 for
+the whole source file. Compare these three files independently.
+
+| Complete source | Canonical compiler result |
+| --- | --- |
+| `fn main() { if !0 { return 23 } }` | The C0.40 return checker proves the guard is true. The program exits with status 23. |
+| `fn main() { if not 0 { return 23 } }` | The earlier format applies its existing return rule. Compilation stops at the closing brace with `C0P-004`. |
+| `fn main() { if not 0 { return 23 } return 0 }` | The explicit fallback supplies a return on both paths. The program exits with status 23. |
+
+In a file that already uses `-> !`, the C0.40 checker also proves the
+`not 0` guard. The existing `!=` operator and exclamation marks in
+comments or byte literals do not select NQAF/13.
 [Core type and machine contract](../../bootstrap/compiler/c0/NEVER.md)
 
 The status-byte example reads one byte and compares bits 0 and 7. Normalization

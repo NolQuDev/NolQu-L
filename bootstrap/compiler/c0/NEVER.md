@@ -37,6 +37,11 @@ fn main() { if !0 { return 7 } else { return 9 } }
 `not expression`: i64 zero produces 1; every nonzero i64 produces 0. Prefixes
 associate right. `!!x` therefore normalizes truth. `~` retains its existing
 bitwise meaning. Maximal token recognition preserves the existing `!=` token.
+When an expression expects an operator and encounters a standalone `!`,
+`C0P-007` points to that token and suggests `!x` or `a != b`. This also
+covers `x ! = y` and the first bang of `x!!=y`. A misplaced `not` keeps
+the ordinary operator diagnostic. Result annotations use their own parser
+state and diagnostic.
 
 `-> !`, after a function's parameter list, declares that an invocation cannot
 return normally. The arrow is contiguous; legal whitespace and line comments
@@ -82,8 +87,12 @@ All names, argument counts, operand types and native permission boundaries
 are checked, including later or unreachable source. A bottom argument prevents
 the enclosing call from executing and cannot hide a bad type in another
 argument. A bottom left operand of `and`/`or` prevents both continuations.
-Bottom on the right alone leaves a reachable normalized i64 short-circuit
-result. The compiler must never load a missing RHS result on a diverging path.
+With an i64 on the left and bottom on the right, the checker assigns the
+logical expression type i64. At runtime, a short-circuit produces 0 for
+`and` or 1 for `or`. Taking the right operand diverges before the operator
+can produce a value. Generated code must never load a result from that
+operand on the diverging path. For example, `!0 and stop()` always calls a
+bottom-returning `stop`, even though the logical expression has type i64.
 
 The backend independently tracks normal continuation, inhabited return and
 divergence. Sequences propagate later edges only from normal predecessors.
@@ -118,8 +127,12 @@ pointer authority, establish an OS sandbox, or promise resource cleanup.
 
 ## NQAF/13 And Validation Boundary
 
-Actual bang spelling or a bottom result annotation selects NQAF/13, dialect12,
-runtime profile0/1. Header and record size stay32 bytes with u32 spans and IDs.
+The prefix operator `!` or a `-> !` result annotation selects NQAF/13
+(dialect12, runtime profile0/1) for the entire compilation unit. The tokens
+`not` and `!=` and the contents of comments and byte literals do not select
+/13. The [language guide](../../../docs/language/LANGUAGE.md#using--in-canonical-core)
+shows how this affects return checking. The header and each record occupy
+32 bytes. Spans and IDs use u32.
 Source using neither retains its earlier format choice and compatibility
 behavior. A stream at version13 may also contain the existing static-byte and
 operator nodes. Earlier version rules remain unchanged.
@@ -154,8 +167,12 @@ failure produces no AST or ELF at the failing stage.
 
 For an unannotated function in /13, a possible path to the closing brace
 produces `C0B-013` at that brace with the message
-`function may reach its end without returning an i64`. An explicit `-> !`
-uses the bottom-contract diagnostic. For example, `fn main(){if !0{return 1}}`
+`function may reach its end without returning an i64`. In a function
+declared `-> !`, an i64 return expression receives `C0B-013` at the
+`return` keyword. A possible fallthrough receives the same code at the
+closing brace, with a message identifying that path. Signature
+correspondence failures retain the general bottom-contract diagnostic.
+For example, `fn main(){if !0{return 1}}`
 returns 1. With `if !1`, the same body may reach the closing brace and
 receives `C0B-013`. A parameter in `if !x` also leaves a possible false edge.
 Using only `not` in `fn main(){if not 0{return 1}}` selects the older format
@@ -180,9 +197,11 @@ No unchecked optimizer `unreachable` promise is introduced.
 
 The shared bottom handler is at file0x600c00, its suffix at0x600c80 and the
 main guard stub at0x600d00, within existing shared-runtime padding. Mapped-arena
-paths preserve the R14 arena base and existing controlled cleanup. Prefix
-logical bang uses the existing23-byte NOT emission for inhabited input;
-bottom input emits only its reached child effects. Existing shared-runtime
+paths preserve the R14 arena base and existing controlled cleanup. In NQAF/13
+a chain of logical prefixes on an i64 needs at most one 23-byte sequence.
+A comparison can supply the bit directly. An enclosing condition or logical
+operator can use its own truth test instead.
+Bottom input emits only its reached child effects. Existing shared-runtime
 layout also makes small /13 programs roughly6MiB, even without stream I/O.
 Measured `fn main(){return !0}` emits6,309,440 bytes and recursive
 `fn main()->!{main()}` emits6,309,463 bytes under profile0. Bottom's lack of
@@ -205,6 +224,9 @@ The u8 per-node result/call-mode table uses existing arena
 `[0x7e0000,0x7f0000)`, after the existing type table. After complete wire,
 topology and type validation, a /13-only postorder pass reuses each input
 record's reserved byte at+2 in compiler memory for its possible-divergence bit.
+The same pass uses byte +3 for a comparison's inversion bit or a NOT node's
+flag indicating that the comparison supplies its result. The two flags
+apply to disjoint node kinds. Both bytes must be zero on input.
 Reserved fields remain zero at the wire boundary; no modified AST is published.
 This internal reuse adds neither an arena nor a transport field.
 In the existing /13 flow pass, a scalar tracks whether the preceding node
@@ -228,6 +250,143 @@ frame4096/512slots, arity6, active-call/block depth64 and the existing runtime
 arena profiles. B0, the C0.25 emitter, bounded successor and bootstrap topology
 are unchanged. Python/QEMU/shell remain host test/orchestration tools.
 
+### Cost of testing and normalizing an i64
+
+The following two-function program targets x86_64 Linux. To reproduce each
+row, replace the return expression in `norm` and compile with
+`./nqlc --backend canonical probe.nql -o probe`.
+
+```text
+fn norm(x) { return !!x }
+fn main() { return norm(256) }
+```
+
+The identity function occupies 47 bytes and 11 instructions from entry through
+`ret`. The two delta columns measure the additional code inside `norm`.
+The last two columns describe the entire program with the default profile.
+
+| Expression | Extra bytes | Extra instructions | NQAF version | ELF bytes |
+| --- | ---: | ---: | ---: | ---: |
+| `x` | 0 | 0 | 3 | 24,588 |
+| `!x` | 23 | 5 | 13 | 6,309,452 |
+| `not x` | 23 | 5 | 9 | 6,309,452 |
+| `!!x` | 23 | 5 | 13 | 6,309,452 |
+| `not not x` | 46 | 10 | 9 | 6,309,452 |
+| `x != 0` | 48 | 8 | 3 | 24,588 |
+
+The previous `!!x` sequence cost 46 bytes and 10 instructions. In NQAF/13
+the backend loads the operand once, tests all 64 bits, uses SETE for an odd
+number of negations or SETNE for an even number, zero-extends AL and stores
+the normalized result. An even chain still needs a test, since `!!256` is 1.
+`x != 0` loads a literal zero and compares it with the argument.
+
+Adding `fn idle() -> ! { while 1 {} }` on a third line selects NQAF/13
+throughout. In that unit `not not x` also costs 23 bytes and 5 instructions.
+The other function deltas stay the same. All six executables then occupy
+6,309,463 bytes with either runtime profile. The fixed shared runtime layout
+absorbs the savings in function size as padding in these examples. Execution
+time requires a separate benchmark.
+
+### Why a chain can share one test
+
+After type and flow checks, a kind 54 node owns the immediately preceding
+expression root and uses its frame slot. Consecutive kind 54 records therefore
+form one unary chain even with grouping or mixed `!` and `not` spellings.
+For a general i64 operand, one existing scalar tracks parity. When the
+caller needs the integer result, the outermost node emits the value
+operation. A guard can consume that parity directly.
+The final record must be kind 33, so looking one record ahead from a
+kind 54 node stays in bounds.
+
+Each node keeps its original subtree start for loop back-edges. The outer
+root still supplies any short-circuit guard. Operand evaluation, faults and
+bottom transfers retain their original order. Wire records and type checks
+remain intact. Earlier formats keep their original per-node code. Rebuild
+the backend seed and its digest together with the backend source. To restore
+the previous emission, revert this change with its tests and cost table.
+
+### Negating a comparison
+
+In NQAF/13 a comparison of two signed integers already produces 0 or 1.
+An odd number of logical prefixes selects the opposite condition. An even
+number leaves the condition intact. Neither case needs a second test.
+
+| Original condition | Opposite condition | x86_64 SETcc pair |
+| --- | --- | --- |
+| `a == b` | `a != b` | SETE / SETNE |
+| `a < b` | `a >= b` | SETL / SETGE |
+| `a <= b` | `a > b` | SETLE / SETG |
+
+All three pairs work in either direction. Each pair differs in the low bit
+of the opcode. The backend keeps the original operand order, 64-bit CMP,
+zero extension and frame slot. During the /13 postorder pass it remembers
+the location of byte +3 only for an i64 comparison followed by consecutive
+NOT nodes. Each such NOT toggles the comparison's bit and suppresses just
+its own value operation. A new comparison starts a new chain. Other
+operations end the chain. A bottom comparison supplies no value to invert.
+The emission pass still records loop targets and short-circuit guards.
+
+```text
+fn norm(a,b){return !(a<b)}
+fn main(){return norm(1,2)}
+fn idle()->!{while 1{}}
+```
+
+The last function keeps the entire example in /13 even when comparing
+against `return a>=b`. Measured from the first instruction through RET,
+`norm` shrank from 122 bytes and 25 instructions to 99 bytes and 20
+instructions, the same as the direct comparison. The complete example
+still occupies 6,309,463 bytes with the default profile and the three
+lines shown. Padding keeps the runtime at its fixed offset. Reformatting
+the source can change the length of embedded diagnostic locations.
+These are static sizes.
+
+### Negation in conditions and logical expressions
+
+In NQAF/13 the following functions test their arguments at full width.
+When `busy` is nonzero, `ready` skips testing its `failed` parameter.
+The caller has already evaluated both arguments. For example,
+`ready(1, write("T"))` writes `T` and returns 0. The expression
+`!1 and !write("T")` returns 0 without writing anything.
+
+```text
+fn choose(x){if !x{return 7}return 9}
+fn main(){return choose(0)}
+```
+
+```text
+fn ready(busy,failed){return !busy and !failed}
+fn main(){return ready(0,0)}
+```
+
+Compile each block separately. From entry through the last RET, `choose`
+went from 132 bytes and 27 instructions to 109 bytes and 22 instructions.
+`ready` went from 166 bytes and 35 instructions to 120 bytes and 25
+instructions. Each complete ELF still occupies 6,309,452 bytes with these
+line breaks. The savings are in executable instructions inside the function.
+
+| Consumer | No prefix or even parity | Odd parity |
+| --- | --- | --- |
+| `if` or `while` | Exit on zero | Exit on nonzero |
+| Left of `and` | SETNE, skip right on zero | SETE, skip right on nonzero |
+| Left of `or` | SETNE, skip right on nonzero | SETE, skip right on zero |
+| Reached right of `and` or `or` | SETNE | SETE |
+
+The left guard must save the value for the skipped path and branch using
+the same test. SETcc, MOVZX and MOV preserve its flags. The skip target
+remains after the right result store. An evaluated right operand supplies
+its own normalized value or diverges. Loop back-edges still reach the
+first instruction of the operand, including any call.
+
+Validated postorder puts a condition or a right operand immediately before
+its consumer. A left operand instead has a nonzero entry in the existing
+32-bit logical parent table. Only a /13 NOT can pass pending parity on.
+A comparison that has already handled the prefixes clears that parity.
+A completed logical expression also clears it before serving as a left
+operand itself. A value used in arithmetic or returned to the caller still
+needs its own 0 or 1. These decisions change neither the wire format nor
+which subexpressions are type checked.
+
 ## Threat Model And Required Evidence
 
 Untrusted source and NQAF cross into compiler memory and executable output
@@ -237,15 +396,18 @@ native authority and false artifact/proof promotion.
 
 | Invariant | Permanent tests |
 | --- | --- |
-| NB01 bounded syntax/progress and exact rejection | frontend `test_bad_return_annotations`, `test_bounded_truncations_and_deterministic_mutations` |
+| NB01 bounded syntax/progress and exact rejection | frontend `test_bang_token_boundaries`, `test_bad_return_annotations`, `test_bounded_truncations_and_deterministic_mutations` |
 | NB02 bodies and source-owned contracts validate independently | `test_reject_returning_and_fallthrough_bodies`, `test_wire_flags_spans_and_stale_versions`, `test_comment_and_quoted_headers_cannot_supply_a_contract` |
 | NB03 no invented value or reordered effects | `test_strict_bottom_composition`, `test_short_circuit_bottom_rhs`, `test_argument_effect_order`, `test_bottom_local_inference_and_assignment` |
 | NB04 dead code retains types/names/arity/permissions | `test_unreachable_type_name_arity_and_permission_checks` |
 | NB05 wide spans/IDs and capacities remain bounded | frontend `test_wide_annotation_spans_names_and_current_function_id`, `test_source_token_and_block_bounds_in_both_profiles`; backend `test_high_name_and_span_callee_contracts` |
 | NB06 returning target reaches a defined guard | `test_returning_target_faults_before_reading_a_result`, `test_bottom_main_fallthrough_guard` |
-| NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract` plus producer/consumer missing-input, selector and false-success controls |
+| NB07 complete actual B/C evidence is required | `test_generation_never_and_bang_contract`, `test_bang_token_boundaries` and producer/consumer missing-input, selector and false-success controls |
 | NB08 literal loop guards select their reachable edge and skipped bodies remain checked | `test_literal_loop_proof_and_ordinary_never_identifier`, `test_flow_summaries_include_conditional_divergence` and `test_generation_never_and_bang_contract` in both profiles |
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
+| NB10 a logical chain evaluates its operand once and preserves all 64 input bits for the truth test | `check_logical_prefix_chains` in `test_generation_never_and_bang_contract` checks exact machine bytes, legacy /9, loop visits, short-circuit effects and a skipped type error. `test_strict_bottom_composition` covers `!!halt()`. |
+| NB11 only validated i64 comparisons supply a negated result | `check_negated_comparisons` in the generation contract checks all six predicates, both parities, signed extremes, ELF equality with direct predicates, evaluation order, bottom, skipped type errors and rejection of nonzero input at +3. |
+| NB12 guard polarity agrees with the saved short-circuit value | `check_logical_guards` in the generation contract checks both parities, all truth pairs, exact branches and stores, nested joins, a parent ID of 256, loop effects, eager arguments, skipped faults, a selected bottom path and rejection of a nonadjacent NOT operand. |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.
@@ -255,9 +417,12 @@ bang/not comparisons and old AST/ELF byte parity supply additional oracles.
 
 Required qualification includes deterministic B0 builds, targeted and old
 subsystem suites, malformed-input/mutation bounds, whole-source component
-generations with every prior named oracle plus the new one on actual B/C
-pairs, MCP fail-closed controls, independent HIGH-risk review and separate
+generations with 50 named tests on each actual B/C pair, MCP fail-closed
+controls, independent HIGH-risk review and separate
 Native/Linux receipts. Native evidence requires TracerPid0 before/after.
+MCP checks the generation script's SHA-256 and the exact order of all results.
+The frontend token test follows the Never contract test and checks the location
+and message for a misplaced `!` under both runtime profiles.
 The named Never oracle on each actual B/C pair also executes the complete
 header correspondence/progress regression, including invalid raw-byte comments.
 The deterministic `test_bang_not_metamorphic_defined_i64` compares32 independent

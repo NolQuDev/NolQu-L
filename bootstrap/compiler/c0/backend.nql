@@ -1259,10 +1259,20 @@ fn main() {
     # /13 possible expression divergence is distinct from its inhabited type.
     # All wire reserved bytes were checked before this pass. Reuse record+2
     # only in compiler memory, after topology/type validation, for one D bit.
+    # At +3 a comparison records inversion and a NOT records absorption.
     # No serialized field or earlier-version representation is changed.
     pos = 1
+    start = 0
     while ok * (byte_load(4) == 13) * (pos <= nodes) {
         index = 32 + got + (pos - 1) * 32
+        # NOT owns the previous root. Only consecutive NOTs can invert
+        # the same i64 comparison. Other nodes end the chain immediately.
+        kind = byte_load(index)
+        active = (kind == 54) * (start != 0)
+        byte_store(index + 3, active)
+        temp = start * active + 8384512 * (active == 0)
+        byte_store(temp, byte_load(temp) == 0)
+        start = active * start + (20 <= kind) * (kind <= 25) * (byte_load(8191999 + pos) == 1) * (index + 3)
         left = byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)
         right = byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)
         index = (32 + got + (left - 1) * 32 + 2) * (left != 0) + 8384640 * (left == 0)
@@ -1281,7 +1291,6 @@ fn main() {
     next = 0
     start = 0
     while ok * (byte_load(4) == 13) * (pos <= nodes) {
-        error = 13
         index = 32 + got + (pos - 1) * 32
         kind = byte_load(index)
         left = byte_load(index + 12) + 256 * byte_load(index + 12 + 1) + 65536 * byte_load(index + 12 + 2) + 16777216 * byte_load(index + 12 + 3)
@@ -1365,9 +1374,9 @@ fn main() {
         byte_store(index, ch * left)
         active = kind == 41
         temp = byte_load(8257535 + next)
-        # An ordinary function can fail this final check only by falling through.
-        # Internal selector 14 retains public code C0B-013 and the closing span.
-        error = 13 + active * (temp == 0)
+        # This pass can fail at an inhabited return (15) or the closing brace.
+        # At the brace the enclosing function determines the message: i64 (14), bottom (16).
+        error = 15 * (active == 0) + (14 + 2 * (temp != 0)) * active
         ok = ok * ((active == 0) + active * (byte_load(6815744) == 0) * ((temp == 0) + (temp != 0) * (byte_load(6815745) == 0)))
         pos = pos + 1
     }
@@ -1602,16 +1611,18 @@ fn main() {
     # Loads precede mutation: subtraction/division keep LHS in rax, RHS in rcx.
     pos = 1
     count = 220 + 18 * (3 <= byte_load(6820042))
+    # During emission start tracks odd NOT parity across adjacent records.
+    start = 0
     byte_store(6819944, 0)
     while ok * (pos <= nodes) {
         error = 7
         index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        byte_store(6819840, start)
-        byte_store(6819840 + 1, (start) / 256)
-        byte_store(6819840 + 2, (start) / 65536)
-        byte_store(6819840 + 3, (start) / 16777216)
+        temp = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        byte_store(6819840, temp)
+        byte_store(6819840 + 1, temp / 256)
+        byte_store(6819840 + 2, temp / 65536)
+        byte_store(6819840 + 3, temp / 16777216)
         left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
         right = (byte_load(index + 8 * byte_load(6820043)) + 256 * byte_load(index + 8 * byte_load(6820043) + 1) + (65536 * byte_load(index + 8 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 8 * byte_load(6820043) + 3)) * byte_load(6820040))
         byte_store(6819860, (kind == 4) * (byte_load(2363391 + pos) == 0))
@@ -1638,6 +1649,20 @@ fn main() {
         index = (8191999 + right) * (right != 0) + 8384640 * (right == 0)
         next = byte_load(index) == 3
         active = active + ((kind == 30) + (kind == 31)) * next + ((kind == 52) + (kind == 53)) * next
+        # A NOT flips the pending parity. A comparison that already
+        # supplied the final bit clears it. IF, WHILE and logical joins
+        # consume the preceding root, so they can test its slot directly.
+        temp = (kind == 54) * (byte_load(4) == 13)
+        next = temp * byte_load(got + pos * byte_load(6820041) + 3)
+        start = ((kind == 54) != start) * (next == 0)
+        active = active + next
+        # Only a /13 NOT looks ahead. The final kind 33 reads itself.
+        index = got + (pos + temp) * byte_load(6820041)
+        next = byte_load(index)
+        active = active + temp * ((next == 34) + (next == 36) + (52 <= next) * (next <= 54))
+        # A logical LHS has a nonadjacent parent. Check the full u32 ID.
+        index = 7929856 + (pos - 1) * 4
+        active = active + temp * (byte_load(index) + byte_load(index + 1) + byte_load(index + 2) + byte_load(index + 3) != 0)
         byte_store(6820170, active != 0)
         index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * (left != 0) + 8384640 * (left == 0)
         active = byte_load(index) == 5
@@ -1978,22 +2003,24 @@ fn main() {
         byte_store(index + 3, 15)
         temp = 156 * (kind == 20) + 158 * (kind == 21) + 159 * (kind == 22)
         temp = temp + 157 * (kind == 23) + 148 * (kind == 24) + 149 * (kind == 25)
-        byte_store(index + 4, temp)
+        # Complementary SETcc opcodes differ only in the low bit.
+        next = (byte_load(4) == 13) * byte_load(got + pos * byte_load(6820041) + 3)
+        byte_store(index + 4, temp + next * (1 - 2 * (temp - 2 * (temp / 2))))
         byte_store(index + 5, 192)
         byte_store(index + 6, 72)
         byte_store(index + 7, 15)
         byte_store(index + 8, 182)
         byte_store(index + 9, 192)
 
-        # Logical joins evaluate only the selected RHS. NOT always evaluates
-        # its single operand. movzx eax,al normalizes the full i64 result.
+        # A logical join normalizes its RHS with that operand's NOT parity.
+        # SETE for odd, SETNE for even. MOVZX eax,al clears the high bits.
         active = (52 <= kind) * (kind <= 54) * ok * (byte_load(6820170) == 0)
         index = (8388608 + count + 7) * active + 8384512 * (active == 0)
         byte_store(index, 72)
         byte_store(index + 1, 133)
         byte_store(index + 2, 192)
         byte_store(index + 3, 15)
-        byte_store(index + 4, 149 - (kind == 54))
+        byte_store(index + 4, 149 - start)
         byte_store(index + 5, 192)
         byte_store(index + 6, 15)
         byte_store(index + 7, 182)
@@ -2094,15 +2121,15 @@ fn main() {
         byte_store(index + 2, (temp) / 65536)
         byte_store(index + 3, (temp) / 16777216)
 
-        # Guard: load above; test rax,rax; jz exit. Stack entry stores the
-        # condition start and pending forward rel32 displacement offset.
+        # IF/WHILE exit on zero, or on nonzero for an odd NOT chain.
+        # Keep the original subtree start and forward rel32 fixup.
         active = byte_load(6819868) * ok
         index = (8388608 + count + 7) * active + 8384512 * (active == 0)
         byte_store(index, 72)
         byte_store(index + 1, 133)
         byte_store(index + 2, 192)
         byte_store(index + 3, 15)
-        byte_store(index + 4, 132)
+        byte_store(index + 4, 132 + start)
         byte_store(6819944, byte_load(6819944) + active)
         next = 6815744 + byte_load(6819944) * 16
         index = (5767168 + (left - 1) * 4) * (left != 0) + 8384640 * (left == 0)
@@ -2171,13 +2198,17 @@ fn main() {
         byte_store(index + 3, (count + 1) / 16777216)
         byte_store(6819944, byte_load(6819944) - ((kind == 35) + (kind == 38)) * ok)
         count = count + length
+        # Only a /13 NOT can pass parity to its own LHS guard or the next
+        # record. A completed join must not pass on its RHS parity.
+        start = start * (kind == 54) * (byte_load(4) == 13)
         index = 7929856 + (pos - 1) * 4
         next = byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3)
         active = (next != 0) * ok * (byte_load(8191999 + pos) != 3)
         ok = ok * ((active == 0) + active * (count + 29 <= (24000 + 6267456 * byte_load(6820040))))
         active = active * ok
         # LHS is still live; its unique parent reuses that consumed slot.
-        # TEST flags survive SETNE/MOVZX/MOV until jz(and) or jnz(or).
+        # SETcc/MOVZX/MOV preserve TEST flags. Invert both the saved
+        # short-circuit value and the skip condition for an odd LHS.
         index = (8388608 + count) * active + 8384512 * (active == 0)
         byte_store(index, 72)
         byte_store(index + 1, 139)
@@ -2191,7 +2222,7 @@ fn main() {
         byte_store(index + 8, 133)
         byte_store(index + 9, 192)
         byte_store(index + 10, 15)
-        byte_store(index + 11, 149)
+        byte_store(index + 11, 149 - start)
         byte_store(index + 12, 192)
         byte_store(index + 13, 15)
         byte_store(index + 14, 182)
@@ -2207,7 +2238,7 @@ fn main() {
         byte_store(index + 22, temp / 16777216)
         byte_store(index + 23, 15)
         left = (byte_load(6820041) + got + (next - 1) * byte_load(6820041)) * active + 8384640 * (active == 0)
-        byte_store(index + 24, 132 + (byte_load(left) == 53))
+        byte_store(index + 24, 132 + ((byte_load(left) == 53) != start))
         index = (2756608 + (next - 1) * 16) * active + 8384512 * (active == 0)
         temp = (count + 25) * active
         byte_store(index, temp)
@@ -4886,12 +4917,14 @@ fn main() {
         pos = pos + 1
     }
 
-    # Both C0B-013 messages use the same scratch and first two little-endian words.
+    # C0B-013 messages share their scratch and first two little-endian words.
     # 13: invalid bottom contract; verify signature and nonreturning paths
     # 14: function may reach its end without returning an i64
+    # 15: return expression has type i64 in a -> ! function
+    # 16: a -> ! function may reach its closing brace
     pos = 0
     temp = 0
-    length = 83 * (error == 13) + 70 * (error == 14)
+    length = 83 * (error == 13) + 70 * (error == 14) + 68 * (error == 15) + 62 * (error == 16)
     while (ok == 0) * (pos < length) {
         index = pos / 8
         ch = 6589451742132641850 * (index == 0) + 6715765552327045187 * (index == 1)
@@ -4899,6 +4932,10 @@ fn main() {
         ch = ch + (error == 13) * (8386105371570413689 * (index == 6) + 2334111870319161973 * (index == 7) + 8247626271659290478 * (index == 8) + 8386107265617127790 * (index == 9) + 684904 * (index == 10))
         ch = ch + (error == 14) * (7598807797348048954 * (index == 2) + 8223706378928156271 * (index == 3) + 8319389999571362149 * (index == 4) + 8388366761961874720 * (index == 5))
         ch = ch + (error == 14) * (8387235364765790056 * (index == 6) + 6998707544846660213 * (index == 7) + 11219367436398 * (index == 8))
+        ch = ch + (error == 15) * (7958552634295722042 * (index == 2) + 8319104478871053600 * (index == 3) + 2338319731384020841 * (index == 4) + 3762310126576367988 * (index == 5))
+        ch = ch + (error == 15) * (4480272805831534880 * (index == 6) + 8386668381597606176 * (index == 7) + 175009641 * (index == 8))
+        ch = ch + (error == 16) * (2386976166044049466 * (index == 2) + 8028075781168391712 * (index == 3) + 7309940850873409646 * (index == 4) + 2338340626399519585 * (index == 5))
+        ch = ch + (error == 16) * (2334956331002195043 * (index == 6) + 11430575305314 * (index == 7))
         active = pos - (pos / 8) * 8 == 0
         temp = temp * (active == 0) + ch * active
         byte_store(6826000 + pos, temp)
@@ -4937,7 +4974,7 @@ fn main() {
         pos = pos - 1
     }
     error_write(pos + 1, (6825268 - pos) * (ok == 0))
-    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * ((error == 13) + (error == 14))
+    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * (13 <= error) * (error <= 16)
     length = length + byte_load(6825136 + error) * (error < 10) + 92 * (error == 10) + 86 * (error == 11) + 83 * (error == 12)
     error_write(index, length * (ok == 0))
     return ok == 0

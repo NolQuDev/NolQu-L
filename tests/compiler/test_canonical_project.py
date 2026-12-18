@@ -141,6 +141,38 @@ class CanonicalProjectTests(unittest.TestCase):
         self.assert_cached(self.build())
         self.assertEqual(self.ok(self.execute(self.binary)).stdout, b"")
 
+    def test_bang_spelling_changes_project_return_check(self):
+        # A cache keyed only by file size and modification time would miss this edit.
+        keyword = "fn main() {\n    if not 0 { return 22 + (1 != 0) }\n} # !\n"
+        bang = keyword.replace("not", "!  ", 1)
+        self.project(bang)
+        source = self.app / "src/main.nql"
+        self.assert_compiled(self.build())
+        self.assert_cached(self.build())
+        self.assertEqual(self.execute(self.binary).returncode, 23)
+        original = self.binary.read_bytes()
+        mode = stat.S_IMODE(self.binary.stat().st_mode)
+
+        timestamps = source.stat()
+        source.write_text(keyword)
+        os.utime(source, ns=(timestamps.st_atime_ns, timestamps.st_mtime_ns))
+        edited = source.stat()
+        self.assertEqual((edited.st_size, edited.st_mtime_ns),
+                         (timestamps.st_size, timestamps.st_mtime_ns))
+        for command in ("build", "run"):
+            with self.subTest(command=command):
+                rejected = self.nql(command, cwd=self.app)
+                self.assertEqual((rejected.returncode, rejected.stdout), (1, b""), rejected.stderr)
+                self.assertIn(os.fsencode(source) + b":3:1: error[C0P-004]", rejected.stderr)
+                self.assertEqual(self.binary.read_bytes(), original)
+                self.assertEqual(stat.S_IMODE(self.binary.stat().st_mode), mode)
+
+        source.write_text("fn idle() -> ! { while 1 {} }\n" + keyword)
+        self.assert_compiled(self.build())
+        self.assert_cached(self.build())
+        result = self.nql("run", cwd=self.app)
+        self.assertEqual((result.returncode, result.stdout), (23, b""), result.stderr)
+
     def test_native_project_binary_files_and_profile_cache(self):
         self.project((ROOT / "examples/canonical/native_cat.nql").read_text())
         data = b"project\x00\xff\n"
