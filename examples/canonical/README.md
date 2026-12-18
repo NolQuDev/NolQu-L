@@ -6,6 +6,18 @@ compilation still selects R0/NASM; these sources are not translated to that
 compatibility language. The [toolchain guide](../../docs/compiler/CANONICAL_TOOLCHAIN.md)
 explains profiles, projects, installation and remaining host dependencies.
 
+## Static label
+
+[`label.nql`](label.nql) passes a status and a byte literal to a helper.
+The helper returns one of two immutable labels. The caller prints `go`
+with a newline and exits with status 0 when `write` returns 3.
+Use the matched [C0.41 pair](../../bootstrap/compiler/c0/SIGNATURES.md).
+
+```bash
+./nqlc --backend canonical --check examples/canonical/label.nql
+./nqlc --backend canonical --run examples/canonical/label.nql
+```
+
 ## Stream Checksum
 
 [`checksum.nql`](checksum.nql) reads stdin in 256-byte chunks, sums bytes modulo

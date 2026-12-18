@@ -1,6 +1,8 @@
 from mcp.server.fastmcp import FastMCP
 import hashlib
 import ast
+import inspect
+import types
 from contextlib import contextmanager
 from contextvars import ContextVar
 import json
@@ -1806,7 +1808,7 @@ def compile_nql(
     Compile a canonical .nql source with nqlc. A .nq source is accepted only
     as a legacy compatibility input. Ordinary compilation supplies an output
     and never implicitly runs. Explicit --run remains supported. Backend is
-    nasm by default; canonical selects the experimental C0.40 subset.
+    nasm by default; canonical selects the experimental C0.41 subset.
     """
     return _compile_result(source_file, flags, output_file, emit_asm, backend,
                            compiler_profile, compiler=NQLC, require_extension=True)
@@ -3587,11 +3589,11 @@ def canonical_bootstrap_status() -> dict[str, Any]:
         "architecture": "x86_64-linux",
         "current_c0": _current_c0_version(),
         "current_frontend": (
-            "C0.40" if (ROOT / "bootstrap/compiler/c0/frontend.nql").is_file()
+            "C0.41" if (ROOT / "bootstrap/compiler/c0/frontend.nql").is_file()
             else "NOT_IMPLEMENTED"
         ),
         "current_backend": (
-            "C0.40" if (ROOT / "bootstrap/compiler/c0/backend.nql").is_file()
+            "C0.41" if (ROOT / "bootstrap/compiler/c0/backend.nql").is_file()
             else "NOT_IMPLEMENTED"
         ),
         "stages": stages,
@@ -3612,6 +3614,7 @@ def canonical_bootstrap_status() -> dict[str, Any]:
         "core_value_types_verified": False,
         "never_verified": False,
         "logical_bang_verified": False,
+        "typed_signatures_verified": False,
         "full_compiler_verified": False,
         "self_hosting_verified": False,
         "canonical_chain": [
@@ -3860,11 +3863,13 @@ def bootstrap_diff(stage_a: str, stage_b: str) -> dict[str, Any]:
 
 _C031_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("c031_probe", default=None)
 _C031_PROBE_SECONDS = 3000.0
-_C031_TEST_SHA256 = "7a0303d98f9c4b6c6db77c679a61b9750c3363e10a87db33316f7d1c0111ea46"
-_C031_GATE_SHA256 = "ef4abdf73a33c1af627a047751cafd1f9e362c54ece95b65fb89e0d9121239c6"
+_C031_TEST_SHA256 = "12b4f90ad87f1aeb9e56de6202a182f2f7cfee40f39075f72f6d17007edbe23a"
+_C041_SIGNATURE_SHA256 = "e3732a91c05de0f94cb139269a5402447b650bc8ba4fe81eda2c8cc5e8cf4dd1"
+_C031_GATE_SHA256 = "113197838273e973bcfd63098b15a203b6a43a822a7c50321f1bb5e9df444efb"
 _C031_LOADED_SHA256 = _sha256(pathlib.Path(__file__))
 _C031_FLAGS = ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
-               "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified", "logical_bang_verified")
+               "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified", "logical_bang_verified",
+               "typed_signatures_verified")
 _C031_UNMEASURED = "next compiler workload not measured; Full Compiler remains NOT_IMPLEMENTED"
 _C036_SHORT_CIRCUIT_SELECTOR = "test_c0_short_circuit.ShortCircuitTests.test_generation_short_circuit_contract"
 _C036_SHORT_CIRCUIT_METHODS = (
@@ -3928,6 +3933,23 @@ _C039_STATIC_FRONTEND_METHODS = ('test_minimal_literal_is_full_span_leaf_and_v12
 _C039_STATIC_BACKEND_METHODS = ('test_independent_static_binding_and_write', 'test_all_bytes_and_both_hex_cases', 'test_empty_large_and_escaped_literals', 'test_inferred_alias_assignment_scope_and_loop', 'test_scalar_contexts_reject_strings_even_when_skipped', 'test_intrinsic_argument_types_and_write_shadowing', 'test_literal_contents_do_not_change_native_permission', 'test_wire_versions_and_leaf_validation', 'test_independent_type_validation_before_output', 'test_literal_spans_cannot_alias_or_run_backwards', 'test_high_spans_and_high_node_ids', 'test_maximum_source_literal_keeps_full_byte_count', 'test_exact_machine_descriptor_and_rx_layout', 'test_output_and_diagnostic_failures', 'test_static_handle_survives_calls_and_mapped_arena_io', 'test_bounded_wire_mutation_is_controlled', 'test_generation_static_bytes_contract')
 _C040_NEVER_SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
 _C040_BANG_SELECTOR = "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries"
+_C041_SIGNATURE_SELECTOR = "test_c0_signatures.SignatureTests.test_generation_signature_contract"
+_C041_SIGNATURE_METHODS = (
+    "test_independent_wire_and_runtime",
+    "test_contextual_names_and_legacy_bytes",
+    "test_header_trivia_flags_and_wide_offsets",
+    "test_reject_malformed_types_at_source",
+    "test_corrupted_signature_records_and_spellings",
+    "test_all_six_positions_and_single_evaluation",
+    "test_returns_aliasing_shadowing_and_recursion",
+    "test_inhabited_results_and_divergent_paths",
+    "test_unsafe_does_not_change_signature_types",
+    "test_inert_i64_annotations_preserve_machine_bytes",
+    "test_seeded_mixed_parameters",
+    "test_descriptor_register_abi_and_rx_lifetime",
+    "test_same_width_wire_value_substitutions_fail_closed",
+    "test_generation_signature_contract",
+)
 _C040_NEVER_FRONTEND_METHODS = (
     "test_bang_and_never_signature_wire",
     "test_prefix_precedence_and_right_associative_chains",
@@ -4017,124 +4039,308 @@ _C036_GENERATION_ORACLES = (
 
 
 def _c036_short_circuit_methods() -> tuple[str, ...]:
-    module = ast.parse((ROOT / "tests/bootstrap/test_c0_short_circuit.py").read_text())
-    classes = [node for node in module.body
-               if isinstance(node, ast.ClassDef) and node.name == "ShortCircuitTests"]
-    if len(classes) != 1:
-        raise ValueError("missing or duplicate short-circuit test class")
-    methods = [node for node in classes[0].body
-               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
-    names = tuple(node.name for node in methods)
-    if (any(isinstance(node, ast.AsyncFunctionDef) for node in methods)
-            or len(names) != len(_C036_SHORT_CIRCUIT_METHODS)
-            or set(names) != set(_C036_SHORT_CIRCUIT_METHODS)):
-        raise ValueError("short-circuit suite does not match the reviewed inventory of 16 synchronous methods")
-    for node in classes[0].body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(target, ast.Name) and target.id.startswith("test_")
-                   for binding in targets for target in ast.walk(binding)):
-                raise ValueError("short-circuit suite has an unexpected test method assignment")
-    return _C036_SHORT_CIRCUIT_METHODS
+    return _reviewed_core_methods((
+        ("short-circuit", "test_c0_short_circuit.py", "ShortCircuitTests", _C036_SHORT_CIRCUIT_METHODS),
+    ))["short-circuit"]
 
 
 def _c037_shift_methods() -> tuple[str, ...]:
-    module = ast.parse((ROOT / "tests/bootstrap/test_c0_shifts.py").read_text())
-    classes = [node for node in module.body
-               if isinstance(node, ast.ClassDef) and node.name == "ShiftTests"]
-    if len(classes) != 1:
-        raise ValueError("missing or duplicate shift test class")
-    methods = [node for node in classes[0].body
-               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
-    names = tuple(node.name for node in methods)
-    if (any(isinstance(node, ast.AsyncFunctionDef) for node in methods)
-            or len(names) != len(_C037_SHIFT_METHODS)
-            or set(names) != set(_C037_SHIFT_METHODS)):
-        raise ValueError("shift suite does not match the reviewed inventory of 18 synchronous methods")
-    for node in classes[0].body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(target, ast.Name) and target.id.startswith("test_")
-                   for binding in targets for target in ast.walk(binding)):
-                raise ValueError("shift suite has an unexpected test method assignment")
-    return _C037_SHIFT_METHODS
+    return _reviewed_core_methods((
+        ("shift", "test_c0_shifts.py", "ShiftTests", _C037_SHIFT_METHODS),
+    ))["shift"]
 
 
 def _c038_remainder_methods() -> tuple[str, ...]:
-    module = ast.parse((ROOT / "tests/bootstrap/test_c0_remainder.py").read_text())
-    classes = [node for node in module.body
-               if isinstance(node, ast.ClassDef) and node.name == "RemainderTests"]
-    if len(classes) != 1:
-        raise ValueError("missing or duplicate remainder test class")
-    methods = [node for node in classes[0].body
-               if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
-    names = tuple(node.name for node in methods)
-    if (any(isinstance(node, ast.AsyncFunctionDef) for node in methods)
-            or len(names) != len(_C038_REMAINDER_METHODS)
-            or set(names) != set(_C038_REMAINDER_METHODS)):
-        raise ValueError("remainder suite does not match the reviewed inventory of 14 synchronous methods")
-    for node in classes[0].body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            if any(isinstance(target, ast.Name) and target.id.startswith("test_")
-                   for binding in targets for target in ast.walk(binding)):
-                raise ValueError("remainder suite has an unexpected test method assignment")
-    return _C038_REMAINDER_METHODS
+    return _reviewed_core_methods((
+        ("remainder", "test_c0_remainder.py", "RemainderTests", _C038_REMAINDER_METHODS),
+    ))["remainder"]
 
 
 def _c039_static_bytes_methods() -> dict[str, tuple[str, ...]]:
-    reviewed = (
+    return _reviewed_core_methods((
         ("frontend", "test_c0_static_bytes_frontend.py", "StaticBytesFrontendTests", _C039_STATIC_FRONTEND_METHODS),
         ("backend", "test_c0_static_bytes.py", "StaticBytesTests", _C039_STATIC_BACKEND_METHODS),
-    )
-    result = {}
-    for part, filename, class_name, expected in reviewed:
-        module = ast.parse((ROOT / "tests/bootstrap" / filename).read_text())
-        classes = [node for node in module.body
-                   if isinstance(node, ast.ClassDef) and node.name == class_name]
-        if len(classes) != 1:
-            raise ValueError("missing or duplicate static byte test class")
-        methods = [node for node in classes[0].body
-                   if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
-        names = tuple(node.name for node in methods)
-        if (any(isinstance(node, ast.AsyncFunctionDef) for node in methods)
-                or len(names) != len(expected) or set(names) != set(expected)):
-            raise ValueError("static byte suite does not match its reviewed synchronous method inventory")
-        for node in classes[0].body:
-            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if any(isinstance(target, ast.Name) and target.id.startswith("test_")
-                       for binding in targets for target in ast.walk(binding)):
-                    raise ValueError("static byte suite has an unexpected test method assignment")
-        result[part] = expected
-    return result
+    ))
 
 
 def _c040_never_methods() -> dict[str, tuple[str, ...]]:
-    reviewed = (
+    return _reviewed_core_methods((
         ("frontend", "test_c0_never_frontend.py", "NeverFrontendTests", _C040_NEVER_FRONTEND_METHODS),
         ("backend", "test_c0_never.py", "NeverTests", _C040_NEVER_BACKEND_METHODS),
-    )
+    ))
+
+
+def _c041_signature_methods() -> tuple[str, ...]:
+    return _reviewed_core_methods((
+        ("signatures", "test_c0_signatures.py", "SignatureTests", _C041_SIGNATURE_METHODS),
+    ))["signatures"]
+
+
+def _c031_generator_test(node: ast.FunctionDef, filename: str) -> bool:
+    # A call to a generator returns an iterator without executing its assertions.
+    # Inspect code flags without importing the suite. Local iterators are valid.
+    if not any(isinstance(child, (ast.Yield, ast.YieldFrom)) for child in ast.walk(node)):
+        return False
+    # Isolate the body so generic parameter and annotation scopes never hide it.
+    probe = ast.parse("class Probe:\n    def probe(self): pass")
+    probe.body[0].body[0].body = node.body
+    module = compile(probe, filename, "exec", dont_inherit=True)
+    owner, = (code for code in module.co_consts if isinstance(code, types.CodeType))
+    method, = (code for code in owner.co_consts
+               if isinstance(code, types.CodeType) and code.co_name == "probe")
+    return bool(method.co_flags & inspect.CO_GENERATOR)
+
+
+class _C031Bindings(ast.NodeVisitor):
+    """Inspect definitions and writes at import time without importing a suite."""
+
+    def __init__(self, reviewed: set[ast.AST], owner: str | None):
+        self.reviewed = reviewed
+        self.owner = owner
+        self.names: set[str] = set()
+        self.attributes: set[str] = set()
+        self.globals: set[str] = set()
+        self.in_class = False
+        self.shadowed = False
+        self.iteration_local = False
+
+    def bind(self, name: str, node: ast.AST) -> None:
+        # A class-level global declaration redirects a def to the module.
+        # Reading a global without a corresponding store is harmless.
+        if self.in_class and name == self.owner:
+            self.shadowed = False
+        if node in self.reviewed:
+            if self.owner is None and name in self.globals:
+                self.names.add(name)
+        elif not self.in_class or name in self.globals:
+            self.names.add(name)
+
+    def visit_Global(self, node):
+        self.globals.update(node.names)
+
+    def visit_ClassDef(self, node):
+        for part in (*node.decorator_list, *node.bases, *node.keywords):
+            self.visit(part)
+        if self.owner is not None:
+            # Class bodies do not capture the enclosing class namespace.
+            child = _C031Bindings(set(), self.owner)
+            child.in_class = True
+            for statement in node.body:
+                child._class_statement(statement)
+            self.names.update(child.names)
+            self.attributes.update(child.attributes)
+        self.bind(node.name, node)
+
+    def _class_statement(self, node):
+        # Only unconditional bindings can establish a local shadow.
+        if (isinstance(node, ast.AnnAssign) and node.value is None
+                and isinstance(node.target, ast.Subscript)):
+            self._class_target(node.target, None, self.shadowed)
+            return
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            previous = self.shadowed
+            self.visit(node.value)
+            previous = previous and self.shadowed
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                self._class_target(target, node.value, previous)
+            if isinstance(node, ast.AnnAssign):
+                self.visit(node.annotation)
+            return
+        self.visit(node)
+        if self.owner in self.globals:
+            return
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.name == self.owner:
+                self.shadowed = True
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            if any((item.asname or item.name.split(".")[0]) == self.owner for item in node.names):
+                self.shadowed = True
+
+    def _class_value_is_local(self, value, previous):
+        # The entire RHS is evaluated before the first store. An expression
+        # such as a comprehension can still read the module name even if the
+        # class already has a local of the same name.
+        if isinstance(value, ast.Name) and value.id == self.owner:
+            return previous
+        return not any(isinstance(n, ast.Name) and n.id == self.owner for n in ast.walk(value))
+
+    def _class_target(self, target, value, previous, paired=True):
+        # Stores proceed left to right. Once a starred or opaque unpacking
+        # loses the correspondence, do not guess it in a nested pattern.
+        if isinstance(target, (ast.Tuple, ast.List)):
+            paired = (paired and isinstance(value, (ast.Tuple, ast.List))
+                      and len(target.elts) == len(value.elts)
+                      and not any(isinstance(n, ast.Starred) for n in (*target.elts, *value.elts)))
+            for i, item in enumerate(target.elts):
+                self._class_target(item, value.elts[i] if paired else value, previous, paired)
+        elif isinstance(target, ast.Starred):
+            self._class_target(target.value, value, previous, False)
+        elif (isinstance(target, ast.Subscript) and isinstance(target.slice, ast.NamedExpr)
+              and target.slice.target.id == self.owner):
+            # The container and then its direct index execute unconditionally.
+            self.visit(target.value)
+            current = self.shadowed
+            self.visit(target.slice)
+            if self.owner not in self.globals:
+                self.shadowed = self._class_value_is_local(target.slice.value, current)
+        else:
+            self.visit(target)
+            if (isinstance(target, ast.Name) and target.id == self.owner
+                    and self.owner not in self.globals):
+                self.shadowed = self._class_value_is_local(value, previous and paired)
+
+    def visit_For(self, node):
+        # Inside control flow a possible write can only remove a guarantee
+        # of a local binding. Revisit once without that guarantee if needed.
+        # Normal visiting preserves the scope of functions and comprehensions.
+        local = self.in_class and self.shadowed
+        self.generic_visit(node)
+        if local and not self.shadowed:
+            self.generic_visit(node)
+
+    visit_While = visit_For
+
+    def visit_Assign(self, node):
+        # An expression on the right can rebind the name before a target
+        # writes to its attribute, including inside a conditional statement.
+        self.visit(node.value)
+        for target in node.targets:
+            self.visit(target)
+
+    def visit_FunctionDef(self, node):
+        for part in (*node.decorator_list, node.args):
+            self.visit(part)
+        if node.returns:
+            self.visit(node.returns)
+        self.bind(node.name, node)
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Lambda(self, node):
+        self.visit(node.args)
+
+    def visit_ListComp(self, node):
+        # The outer iterable sees the enclosing scope. The remaining
+        # expressions can see earlier iteration variables, even in a nested
+        # comprehension. They cannot see the enclosing class namespace.
+        self.visit(node.generators[0].iter)
+        outer = self.shadowed, self.iteration_local
+        self.shadowed = self.iteration_local
+        for number, generator in enumerate(node.generators):
+            if number:
+                self.visit(generator.iter)
+            self._iteration_target(generator.target)
+            for condition in generator.ifs:
+                self.visit(condition)
+        if isinstance(node, ast.DictComp):
+            self.visit(node.key)
+            self.visit(node.value)
+        else:
+            self.visit(node.elt)
+        self.shadowed, self.iteration_local = outer
+
+    visit_SetComp = visit_DictComp = visit_GeneratorExp = visit_ListComp
+
+    def _iteration_target(self, node) -> None:
+        # A target name belongs to this comprehension. A named expression
+        # in the result or filter still binds in the containing scope.
+        if isinstance(node, ast.Name):
+            if node.id == self.owner:
+                self.shadowed = self.iteration_local = True
+        elif isinstance(node, (ast.Tuple, ast.List)):
+            for item in node.elts:
+                self._iteration_target(item)
+        elif isinstance(node, ast.Starred):
+            self._iteration_target(node.value)
+        else:
+            self.visit(node)
+
+    def attribute(self, node):
+        if (isinstance(node.value, ast.Name) and node.value.id == self.owner
+                and isinstance(node.ctx, (ast.Store, ast.Del))):
+            self.attributes.add(node.attr)
+
+    def visit_Attribute(self, node):
+        if not self.shadowed:
+            self.attribute(node)
+        self.visit(node.value)
+
+    def visit_AnnAssign(self, node):
+        if node.value is not None:
+            self.visit(node.value)
+            self.visit(node.target)
+            self.visit(node.annotation)
+        elif isinstance(node.target, ast.Attribute):
+            self.visit(node.target.value)
+        elif isinstance(node.target, ast.Subscript):
+            self.visit(node.target)
+
+    def visit_Name(self, node):
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.bind(node.id, node)
+
+    def visit_alias(self, node):
+        self.bind(node.asname or node.name.split(".")[0], node)
+
+    def visit_ExceptHandler(self, node):
+        if node.name:
+            self.bind(node.name, node)
+        self.generic_visit(node)
+
+    visit_MatchAs = visit_MatchStar = visit_ExceptHandler
+
+    def visit_MatchMapping(self, node):
+        if node.rest:
+            self.bind(node.rest, node)
+        self.generic_visit(node)
+
+
+def _c031_other_bindings(
+    scope: ast.ClassDef | ast.Module, reviewed: set[ast.AST], owner: str | None = None,
+) -> tuple[set[str], set[str]]:
+    bindings = _C031Bindings(reviewed, owner)
+    for node in scope.body:
+        bindings.visit(node)
+    return bindings.names, bindings.attributes
+
+
+def _reviewed_core_methods(
+    reviewed: tuple[tuple[str, str, str, tuple[str, ...] | int], ...],
+    *, named_only: bool = False,
+) -> dict[str, tuple[str, ...]]:
+    """Check complete suites or just the methods explicitly selected by unittest."""
     result = {}
     for part, filename, class_name, expected in reviewed:
+        count = expected if isinstance(expected, int) else len(expected)
+        label = class_name if part == class_name else f"{part} {class_name}"
         module = ast.parse((ROOT / "tests/bootstrap" / filename).read_text())
         classes = [node for node in module.body
                    if isinstance(node, ast.ClassDef) and node.name == class_name]
-        if len(classes) != 1:
-            raise ValueError("missing or duplicate Never test class")
+        bindings, writes = _c031_other_bindings(module, set(classes), class_name)
+        if (len(classes) != 1 or class_name in bindings or "*" in bindings
+                or classes[0].decorator_list):
+            raise ValueError(f"missing or duplicate {label} test class or replacement")
         methods = [node for node in classes[0].body
                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")]
+        if named_only:
+            if isinstance(expected, int):
+                raise ValueError("named tests require explicit selectors")
+            methods = [node for node in methods if node.name in expected]
         names = tuple(node.name for node in methods)
-        if (any(isinstance(node, ast.AsyncFunctionDef) for node in methods)
-                or len(names) != len(expected) or set(names) != set(expected)):
-            raise ValueError("Never suite does not match its reviewed synchronous method inventory")
-        for node in classes[0].body:
-            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if any(isinstance(target, ast.Name) and target.id.startswith("test_")
-                       for binding in targets for target in ast.walk(binding)):
-                    raise ValueError("Never suite has an unexpected test method assignment")
-        result[part] = expected
+        if (any(isinstance(node, ast.AsyncFunctionDef) or node.decorator_list
+                or node.args.posonlyargs or [arg.arg for arg in node.args.args] != ["self"]
+                or node.args.defaults or node.args.kwonlyargs or node.args.vararg
+                or node.args.kwarg or _c031_generator_test(node, filename) for node in methods)
+                or len(names) != count or len(set(names)) != count
+                or (not isinstance(expected, int) and set(names) != set(expected))):
+            raise ValueError(f"{label} does not match the reviewed inventory of "
+                             f"{count} synchronous methods")
+        others, _ = _c031_other_bindings(classes[0], set(methods))
+        others.update(writes)
+        if any(name in names if named_only else name.startswith("test_") for name in others):
+            raise ValueError(f"{label} has an unexpected test method assignment")
+        result[part] = tuple(sorted(names)) if isinstance(expected, int) else expected
     return result
 
 
@@ -4166,9 +4372,19 @@ def _c037_generation_oracles() -> tuple[str, ...]:
     selectors = ast.literal_eval(assignments[0].value)
     expected = (*_C036_GENERATION_ORACLES[:4], _C037_SHIFT_SELECTOR,
                 _C038_REMAINDER_SELECTOR, _C039_STATIC_BYTES_SELECTOR,
-                _C040_NEVER_SELECTOR, _C040_BANG_SELECTOR, *_C036_GENERATION_ORACLES[4:])
+                _C040_NEVER_SELECTOR, _C040_BANG_SELECTOR, _C041_SIGNATURE_SELECTOR,
+                *_C036_GENERATION_ORACLES[4:])
     if not isinstance(selectors, tuple) or selectors != expected:
-        raise ValueError("invalid reviewed oracle set: require all prior tests, Never and bang token boundaries in order")
+        raise ValueError("invalid reviewed oracle set: require all prior tests and typed signatures in order")
+    # Named generation runs also select methods from otherwise quiet suites.
+    groups: dict[tuple[str, str], list[str]] = {}
+    for selector in selectors:
+        suite, cls, method = selector.split(".")
+        groups.setdefault((suite, cls), []).append(method)
+    _reviewed_core_methods(tuple(
+        (suite, suite + ".py", cls, tuple(methods))
+        for (suite, cls), methods in groups.items()
+    ), named_only=True)
     return selectors
 
 
@@ -4187,6 +4403,7 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         "tests/bootstrap/c0_capacity.sh", "tests/bootstrap/c0_frontend.sh",
         "tests/bootstrap/test_c0_shifts.py", "tests/bootstrap/test_c0_remainder.py",
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
+        "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/c0_backend.sh", "tests/bootstrap/run_tests.sh",
         "tests/shared/lib.sh", "tests/shared/run_suite.sh", "tools/nolqu_mcp.py",
         "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -4211,6 +4428,8 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         raise ValueError("loaded MCP code does not match this root; restart the server")
     if result["tests/bootstrap/test_c0_component_generations.py"]["sha256"] != _C031_TEST_SHA256:
         raise ValueError("generation test identity changed; receipt contract requires review")
+    if result["tests/bootstrap/test_c0_signatures.py"]["sha256"] != _C041_SIGNATURE_SHA256:
+        raise ValueError("signature suite identity changed; receipt contract requires review")
     if result["tests/bootstrap/c0_capacity.sh"]["sha256"] != _C031_GATE_SHA256:
         raise ValueError("capacity gate identity changed; receipt contract requires review")
     return result
@@ -4320,6 +4539,10 @@ def _c031_evidence_path(raw: str, directory: pathlib.Path) -> pathlib.Path:
 
 
 def _c031_json(path: pathlib.Path) -> dict[str, Any]:
+    return _c031_json_bytes(path.read_bytes())
+
+
+def _c031_json_bytes(data: bytes) -> dict[str, Any]:
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -4327,8 +4550,7 @@ def _c031_json(path: pathlib.Path) -> dict[str, Any]:
                 raise ValueError(f"duplicate JSON key: {key}")
             result[key] = value
         return result
-    with path.open(encoding="utf-8") as stream:
-        result = json.load(stream, object_pairs_hook=unique)
+    result = json.loads(data.decode("utf-8"), object_pairs_hook=unique)
     if not isinstance(result, dict):
         raise ValueError("receipt must be an object")
     return result
@@ -4416,6 +4638,76 @@ finally:
 '''
 
 
+_C031_GATE_FILES = ("stdout", "stderr", "lifecycle.json", "supervisor.stderr")
+_C031_LIFECYCLE = ("exit_code", "timed_out", "cleanup_complete", "interrupted", "leaked_descendants")
+
+
+def _c031_gate_data(path: pathlib.Path) -> bytes:
+    """Read one regular file without waiting on a substituted pipe."""
+    flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
+    descriptor = os.open(path, flags)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"invalid gate stream: {path.name}")
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            if path.name == "lifecycle.json" or path.name.endswith(".lifecycle.json"):
+                data = stream.read(4097)
+                if len(data) > 4096:
+                    raise ValueError("gate lifecycle exceeds 4096 bytes")
+                return data
+            return stream.read()
+    finally:
+        os.close(descriptor)
+
+
+def _c031_lifecycle(data: bytes) -> dict[str, Any]:
+    try:
+        record = _c031_json_bytes(data)
+    except RecursionError as error:
+        raise ValueError("invalid gate lifecycle nesting") from error
+    if (record.keys() != set(_C031_LIFECYCLE) or type(record["exit_code"]) is not int
+            or any(type(record[key]) is not bool for key in _C031_LIFECYCLE[1:])):
+        raise ValueError("invalid gate lifecycle fields")
+    return record
+
+
+def _c031_removed(directory: pathlib.Path) -> bool:
+    try:
+        directory.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        # An inaccessible directory is not evidence of successful cleanup.
+        return False
+    return False
+
+
+def _c031_probe_bytes(proof: dict[str, Any]) -> bytes:
+    return (json.dumps(proof, indent=2) + "\n").encode()
+
+
+def _c031_save_probe(archive: pathlib.Path, proof: dict[str, Any], *,
+                     scope: dict[str, Any] | None = None) -> str:
+    # An interrupted write must not replace a complete pending snapshot.
+    data = _c031_probe_bytes(proof)
+    stream = tempfile.NamedTemporaryFile(dir=archive, delete=False)
+    pending = pathlib.Path(stream.name)
+    try:
+        with stream:
+            stream.write(data)
+        digest = hashlib.sha256(data).hexdigest()
+        if proof["ok"]:
+            # Count serialization, write and close. The atomic rename is the commit.
+            if scope is None:
+                raise ValueError("missing aggregate deadline for completed proof")
+            _c031_gate_budget(scope, scope["proof"])
+        os.replace(pending, archive / "probe-receipt.json")
+        return digest
+    finally:
+        pending.unlink(missing_ok=True)
+
+
 def _c031_command(command: list[str], directory: pathlib.Path, timeout: float,
                   env: dict[str, str] | None = None) -> dict[str, Any]:
     directory.mkdir()
@@ -4439,18 +4731,28 @@ def _c031_command(command: list[str], directory: pathlib.Path, timeout: float,
                         process.kill()
                         process.wait()
     result = _error_result("scoped gate runner did not complete", command=command, capability=CAP_BUILD)
-    lifecycle = directory / "lifecycle.json"
-    if lifecycle.is_file():
-        result.update(_c031_json(lifecycle))
+    failures = []
+    for name in _C031_GATE_FILES:
+        try:
+            path = directory / name
+            data = _c031_gate_data(path)
+            result[name + "_file"] = {"path": str(path), "bytes": len(data),
+                                       "sha256": hashlib.sha256(data).hexdigest()}
+            if name in ("stdout", "stderr"):
+                limit = MAX_STDOUT_BYTES if name == "stdout" else MAX_STDERR_BYTES
+                result[name], result[name + "_truncated"] = _truncate_output(
+                    data.decode("utf-8", errors="replace"), limit)
+            elif name == "lifecycle.json":
+                result.update(_c031_lifecycle(data))
+        except (OSError, ValueError) as error:
+            failures.append(f"{name}: {error}")
+    if failures:
+        result.setdefault("cleanup_complete", False)
+        result["error"] = ", ".join(failures)
     if supervisor_timed_out:
         result.update(timed_out=True, cleanup_complete=False)
     result.update(command=command, duration_ms=round((time.monotonic() - started) * 1000))
-    for name, limit in (("stdout", MAX_STDOUT_BYTES), ("stderr", MAX_STDERR_BYTES)):
-        path = directory / name
-        if path.is_file():
-            result[name], result[name + "_truncated"] = _truncate_output(path.read_text(errors="replace"), limit)
-            result[name + "_file"] = {"path": str(path), **_c031_fingerprint(path)}
-    result["ok"] = (process.returncode == 0 and result["exit_code"] == 0
+    result["ok"] = (not failures and process.returncode == 0 and result["exit_code"] == 0
                     and result.get("cleanup_complete") is True
                     and not result.get("timed_out") and not result.get("interrupted")
                     and not result.get("leaked_descendants"))
@@ -4656,7 +4958,8 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
     receipts = list(directory.glob("test_actual_sources_build_and_rebuild-*/receipt.json"))
     require(len(receipts) == 1, "missing or duplicate actual-source generation receipt")
     receipt_path = _c031_evidence_path(str(receipts[0]), directory)
-    receipt = _c031_json(receipt_path)
+    receipt_bytes = receipt_path.read_bytes()
+    receipt = _c031_json_bytes(receipt_bytes)
     require(receipt["component_generations_verified"] is True, "incomplete component generations")
     require("oracle_errors" not in receipt, "generation oracle infrastructure failure")
     require(receipt["rejections"] == [] and "blocker" not in receipt, "generation rejection or blocker")
@@ -4671,6 +4974,7 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
         "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py",
         "tests/bootstrap/c031_debugger.py", "tests/bootstrap/c0_capacity.sh",
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
+        "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
         "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
         "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
@@ -4834,13 +5138,134 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
                 require(stage["input"] == artifact(generation + "-" + component + "-nqaf"), "backend input wire mismatch")
     native = _c031_native_evidence(receipt, receipt_path.parent)
     require(_c031_inputs() == before, "input identity changed while consuming proof")
-    return {"generation_receipt_sha256": _sha256(receipt_path),
+    return {"generation_receipt_sha256": hashlib.sha256(receipt_bytes).hexdigest(),
             "checks": len(checks), "stages": len(stages), "oracles": len(oracles),
             "actual_source_workloads": workloads,
             "native_machine_artifacts": native,
             "components": {label: artifact(label) for label in sorted(artifacts)
                            if label in {f"{g}-{name}" for g in ("A1", "A2", "B", "C") for name in ("frontend", "backend")}},
             "source_identities": {name: before[f"bootstrap/compiler/c0/{name}.nql"] for name in ("frontend", "backend")}}
+
+
+def _c031_gate_reports(name: str, data: bytes) -> None:
+    """Consume exactly the ordered reports from one gate, including quiet legacy suites."""
+    def named(cls, methods, module="__main__"):
+        return tuple(f"{module}.{cls}.{method}" for method in sorted(methods))
+
+    def legacy(suffix, *classes, standalone=True):
+        module = "test_c0_" + suffix
+        methods = _reviewed_core_methods(tuple(
+            (cls, module + ".py", cls, count) for cls, count in classes))
+        return tuple(s for cls, _ in classes
+                     for s in named(cls, methods[cls], "__main__" if standalone else module))
+
+    if re.search(rb"(?im)^SKIP\b|\bskipped=|\.\.\. skipped ", data):
+        raise ValueError(f"{name} skipped required tests")
+    if name == "c0_frontend":
+        reports = (14, 18, 2, 2, 4)
+    elif name == "c0_backend":
+        native = tuple(s for part, count in (("Frontend", 6), ("Backend", 6), ("Runtime", 6), ("Program", 5))
+                       for s in legacy("native_" + part.lower(), ("Native" + part + "Tests", count),
+                                       standalone=False))
+        reports = (16, 13, 17, 9, 11, 12, named("ShortCircuitTests", _c036_short_circuit_methods()),
+                   13, 29, native)
+    elif name == "c0_capacity":
+        static = _c039_static_bytes_methods()
+        never = _c040_never_methods()
+        reports = (
+            legacy("capacity_frontend", ("CapacityFrontendTests", 16), ("WideWireBoundaryTests", 2)),
+            legacy("capacity_backend", ("BackendStorageTests", 5), ("CapacityBackendTests", 24)),
+            legacy("compiler_profile", ("CompilerProfileTests", 20)),
+            named("ShiftTests", _c037_shift_methods()),
+            named("RemainderTests", _c038_remainder_methods()),
+            named("StaticBytesFrontendTests", static["frontend"]),
+            named("StaticBytesTests", static["backend"]),
+            named("NeverFrontendTests", never["frontend"]),
+            named("NeverTests", never["backend"]),
+            named("SignatureTests", _c041_signature_methods()),
+            legacy("component_generations", ("ComponentGenerationTests", 1), ("GenerationIntegrityTests", 5)),
+        )
+    else:
+        raise ValueError("unknown probe gate")
+    error = f"{name} is missing complete required unittest suites or has unexpected results"
+    summaries = re.finditer(rb"\n-{70}\nRan ([0-9]+) tests in (?:0|[1-9][0-9]*)\.[0-9]{3}s\n\nOK\n", data)
+    offset = 0
+    for report in reports:
+        match = next(summaries, None)
+        count = report if isinstance(report, int) else len(report)
+        if not match or match[1] != str(count).encode():
+            raise ValueError(error)
+        if isinstance(report, int):
+            if data[offset:match.start()] != b"." * report:
+                raise ValueError(error)
+        else:
+            _c040_unittest_output(data[offset:match.end()], report)
+        offset = match.end()
+    if offset != len(data):
+        raise ValueError(error)
+
+
+def _c031_gate_streams(gate: dict[str, Any], archive: pathlib.Path, name: str,
+                       *, live: bool) -> tuple[bytes, bytes]:
+    """Authenticate the exact bytes used for marker and suite checks."""
+    if gate.get("command") != ["bash", str(ROOT / f"tests/bootstrap/{name}.sh")]:
+        raise ValueError(f"{name} command identity changed")
+    directory = ROOT / ".nolqu-mcp/tmp" / archive.name / name
+    streams = []
+    for key in _C031_GATE_FILES:
+        source = directory / key
+        retained = archive / (name + "." + key)
+        record = gate.get(key + "_file")
+        if (not isinstance(record, dict) or record.get("path") != str(source)
+                or type(record.get("bytes")) is not int):
+            raise ValueError(f"{name} invalid {key} stream metadata")
+        data = _c031_gate_data(retained)
+        if (len(data) != record["bytes"] or hashlib.sha256(data).hexdigest() != record.get("sha256")
+                or (live and _c031_gate_data(source) != data)):
+            raise ValueError(f"{name} {key} stream identity changed")
+        if key == "lifecycle.json":
+            lifecycle = _c031_lifecycle(data)
+            if any(type(gate.get(k)) is not type(v) or gate[k] != v for k, v in lifecycle.items()):
+                raise ValueError(f"{name} lifecycle differs from the gate result")
+        elif key in ("stdout", "stderr"):
+            streams.append(data)
+    return streams[0], streams[1]
+
+
+def _c031_retained_streams(proof: dict[str, Any], archive: pathlib.Path) -> None:
+    receipt = archive / "generation-receipt.json"
+    if (not stat.S_ISREG(receipt.lstat().st_mode)
+            or _sha256(receipt) != proof["generation_receipt_sha256"]):
+        raise ValueError("archived generation receipt identity changed")
+    names = ("c0_frontend", "c0_backend", "c0_capacity")
+    if len(proof["gates"]) != len(names):
+        raise ValueError("incomplete aggregate gate stream set")
+    for name, gate in zip(names, proof["gates"]):
+        _c031_gate_streams(gate, archive, name, live=False)
+
+
+def _c031_gate_budget(scope: dict[str, Any], proof: dict[str, Any]) -> float:
+    remaining = scope["deadline"] - time.monotonic()
+    if remaining <= 0:
+        proof["timed_out"] = True
+        raise ValueError("C0.41 aggregate gate budget exhausted")
+    return remaining
+
+
+def _c031_archive_gate(directory: pathlib.Path, archive: pathlib.Path) -> dict[str, str]:
+    """Retain every available stream even after an interruption or a malformed sibling."""
+    errors = {}
+    if directory.is_symlink():
+        return {directory.name: "invalid gate directory"}
+    for filename in _C031_GATE_FILES:
+        key = directory.name + "." + filename
+        try:
+            data = _c031_gate_data(directory / filename)
+            with (archive / key).open("xb") as saved:
+                saved.write(data)
+        except (OSError, ValueError) as error:
+            errors[key] = str(error)
+    return errors
 
 
 def _c031_proof() -> dict[str, Any]:
@@ -4851,7 +5276,13 @@ def _c031_proof() -> dict[str, Any]:
                 if proof["ok"] and _c031_inputs() != proof["input_identities"]:
                     raise ValueError("shared proof input identity changed")
                 if proof["ok"]:
-                    _c031_check_retained_native(proof["native_machine_artifacts"], pathlib.Path(proof["evidence_directory"]))
+                    archive = pathlib.Path(proof["evidence_directory"])
+                    raw = _c031_gate_data(archive / "probe-receipt.json")
+                    if (hashlib.sha256(raw).hexdigest() != scope["probe_sha256"]
+                            or raw != _c031_probe_bytes(proof)):
+                        raise ValueError("aggregate probe receipt stream identity changed")
+                    _c031_retained_streams(proof, archive)
+                    _c031_check_retained_native(proof["native_machine_artifacts"], archive)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
                 proof = {**proof, "ok": False, "error": str(error), "timed_out": False, "exit_code": None,
                          **dict.fromkeys(_C031_FLAGS, False)}
@@ -4877,77 +5308,81 @@ def _c031_proof() -> dict[str, Any]:
                 archive = ROOT / ".nolqu-mcp/evidence" / directory.name
                 archive.mkdir(parents=True)
                 proof["evidence_directory"] = str(archive)
+                proof["temporary_removed"] = False
                 try:
                     for name, markers in (
-                        ("c0_frontend", {"PASS c0-frontend"}),
-                        ("c0_backend", {"PASS c0-control-flow", "PASS c0-functions", "PASS c0-return-flow", "PASS c0-unary-negation", "PASS c0-bitwise", "PASS c0-short-circuit", "PASS c0-runtime-io",
-                                        "PASS c0-capacity-backend", "PASS c0-native-os", "PASS c0-backend"}),
-                        ("c0_capacity", {"PASS c0-capacity", "PASS c0-shifts", "PASS c0-remainder", "PASS c0-static-bytes", "PASS c0-never-bang", "PASS c0-component-generations"}),
+                        ("c0_frontend", "frontend"),
+                        ("c0_backend", "control-flow functions return-flow unary-negation bitwise "
+                                       "short-circuit runtime-io capacity-backend native-os backend"),
+                        ("c0_capacity", "shifts remainder static-bytes never-bang signatures "
+                                        "capacity component-generations"),
                     ):
-                        remaining = scope["deadline"] - time.monotonic()
-                        if remaining <= 0:
-                            proof["timed_out"] = True
-                            raise ValueError("C0.40 aggregate gate budget exhausted")
                         command_directory = directory / name
-                        result = _c031_command(["bash", str(ROOT / f"tests/bootstrap/{name}.sh")],
-                                               command_directory, remaining, environment)
+                        proof.update(pending_gate=name, exit_code=None)
+                        _c031_save_probe(archive, proof)
+                        remaining = _c031_gate_budget(scope, proof)
+                        try:
+                            result = _c031_command(["bash", str(ROOT / f"tests/bootstrap/{name}.sh")],
+                                                   command_directory, remaining, environment)
+                        finally:
+                            errors = _c031_archive_gate(command_directory, archive)
+                            if errors:
+                                proof["gate_archive_errors"] = errors
                         proof["gates"].append(result)
+                        del proof["pending_gate"]
                         proof.update(exit_code=result["exit_code"], timed_out=result["timed_out"])
-                        for filename in ("stdout", "stderr", "lifecycle.json", "supervisor.stderr"):
-                            path = command_directory / filename
-                            if path.is_file():
-                                shutil.copy2(path, archive / (name + "." + filename))
+                        _c031_gate_budget(scope, proof)
+                        if errors:
+                            raise ValueError(f"{name} incomplete gate archive: {errors}")
                         if (result["ok"] is not True or type(result["exit_code"]) is not int
                                 or result["exit_code"] != 0 or result["timed_out"] is not False
                                 or result.get("cleanup_complete") is not True
                                 or result.get("interrupted") is not False
                                 or result.get("leaked_descendants") is not False):
                             raise ValueError(f"{name} failed or did not reap its owned children")
-                        output = (command_directory / "stdout").read_text().splitlines()
-                        if any(output.count(marker) != 1 for marker in markers):
-                            raise ValueError(f"{name} is missing required gate markers")
-                        error_output = (command_directory / "stderr").read_bytes()
-                        if re.search(rb"(?im)^SKIP\b|\bskipped=|\.\.\. skipped ", error_output):
-                            raise ValueError(f"{name} skipped required tests")
-                        if name == "c0_capacity":
-                            _c037_shift_methods()
-                            _c038_remainder_methods()
-                            _c039_static_bytes_methods()
-                            never_methods = _c040_never_methods()
-                            summaries = list(re.finditer(rb"\nRan ([0-9]+) tests? in [0-9.]+s\n\nOK\n", error_output))
-                            if [match[1] for match in summaries] != [b"18", b"29", b"20", b"18", b"14", b"17", b"17", b"14", b"18", b"6"]:
-                                raise ValueError("capacity gate is missing complete required unittest suites")
-                            for index, part, class_name in ((7, "frontend", "NeverFrontendTests"), (8, "backend", "NeverTests")):
-                                block = error_output[summaries[index - 1].end():summaries[index].end()]
-                                _c040_unittest_output(block, tuple(f"__main__.{class_name}.{method}"
-                                                                  for method in sorted(never_methods[part])))
-                        if name == "c0_backend":
-                            short_circuit_methods = _c036_short_circuit_methods()
-                            summaries = re.findall(rb"\nRan ([0-9]+) tests? in [0-9.]+s\n\nOK\n", error_output)
-                            short_circuit_count = str(len(short_circuit_methods)).encode()
-                            if summaries != [b"16", b"13", b"17", b"9", b"11", b"12", short_circuit_count, b"13", b"29", b"23"]:
-                                raise ValueError("backend gate is missing complete required unittest suites")
+                        raw, error_output = _c031_gate_streams(result, archive, name, live=True)
+                        if raw != b"".join(f"PASS c0-{m}\n".encode() for m in markers.split()):
+                            raise ValueError(f"{name} is missing required gate markers or has unexpected output")
+                        _c031_gate_reports(name, error_output)
                         if _c031_inputs() != before:
                             raise ValueError(f"input identity changed during {name}")
                     proof.update(_c031_validate(generation_directory, before))
+                    source, = generation_directory.glob("test_actual_sources_build_and_rebuild-*/receipt.json")
+                    source = _c031_evidence_path(str(source), generation_directory)
+                    with (archive / "generation-receipt.json").open("xb") as saved:
+                        saved.write(source.read_bytes())
                     proof["native_machine_artifacts"] = _c031_archive_native(proof["native_machine_artifacts"], archive)
                     if _c031_inputs() != before:
                         raise ValueError("input identity changed while archiving proof")
-                    proof.update(ok=True, exit_code=0, **dict.fromkeys(_C031_FLAGS, True))
+                    _c031_retained_streams(proof, archive)
                 finally:
-                    for path in generation_directory.glob("test_actual_sources_build_and_rebuild-*/receipt.json"):
-                        shutil.copy2(path, archive / "generation-receipt.json")
-                    (archive / "probe-receipt.json").write_text(json.dumps(proof, indent=2) + "\n")
-            proof["temporary_removed"] = not directory.exists()
+                    receipt = archive / "generation-receipt.json"
+                    if not receipt.exists() and not receipt.is_symlink():
+                        for rank, path in enumerate(sorted(generation_directory.glob(
+                                "test_actual_sources_build_and_rebuild-*/receipt.json"))):
+                            if not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(directory):
+                                target = receipt if rank == 0 else archive / f"generation-receipt-{rank}.json"
+                                with target.open("xb") as saved:
+                                    saved.write(path.read_bytes())
+                    _c031_save_probe(archive, proof)
+            proof["temporary_removed"] = _c031_removed(directory)
             if not proof["temporary_removed"]:
                 raise ValueError("probe temporary directory was not removed")
-            (archive / "probe-receipt.json").write_text(json.dumps(proof, indent=2) + "\n")
+            _c031_retained_streams(proof, archive)
+            _c031_check_retained_native(proof["native_machine_artifacts"], archive)
+            if _c031_inputs() != before:
+                raise ValueError("input identity changed during probe cleanup")
+            _c031_gate_budget(scope, proof)
+            complete = dict(proof, ok=True, exit_code=0, **dict.fromkeys(_C031_FLAGS, True))
+            scope["probe_sha256"] = _c031_save_probe(archive, complete, scope=scope)
+            proof.update(complete)
         except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, struct.error,
                 SyntaxError, StopIteration, subprocess.TimeoutExpired) as error:
             proof.update(ok=False, error=str(error), **dict.fromkeys(_C031_FLAGS, False))
             if "evidence_directory" in proof:
+                proof["temporary_removed"] = _c031_removed(directory)
                 try:
-                    (pathlib.Path(proof["evidence_directory"]) / "probe-receipt.json").write_text(json.dumps(proof, indent=2) + "\n")
+                    _c031_save_probe(pathlib.Path(proof["evidence_directory"]), proof)
                 except OSError as failure:
                     proof["evidence_error"] = str(failure)
         return proof
@@ -4956,7 +5391,7 @@ def _c031_proof() -> dict[str, Any]:
 def _c031_component_probe(component: str) -> dict[str, Any]:
     state = _bootstrap_stage_state("c0_" + component)
     result: dict[str, Any] = {
-        "ok": False, component + "_version": "C0.40", "built_by": "B0",
+        "ok": False, component + "_version": "C0.41", "built_by": "B0",
         "artifact": state["artifact"], "probe_status": state["status"],
         "full_compiler_verified": False, "self_hosting_verified": False,
         **dict.fromkeys(_C031_FLAGS, False), "call_statements_verified": False,
@@ -4965,11 +5400,11 @@ def _c031_component_probe(component: str) -> dict[str, Any]:
         "byte_memory_capacity": 65536, "compiler_profile_byte_capacity": 16777216,
     }
     if component == "frontend":
-        result["format"] = "NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12 and NQAF/13"
+        result["format"] = "NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13 and NQAF/14"
     else:
-        result.update(input_format="NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12 and NQAF/13",
+        result.update(input_format="NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13 and NQAF/14",
                       output_format="ELF64 x86_64-linux", call_depth_capacity=64,
-                      semantics="inferred local i64/static byte values; immutable program-lifetime byte literals and complete write(value) with exact global user shadows; user parameters remain i64; unannotated returns remain i64; experimental fn f()->! has no normal result or value payload, independently checked bottom type3 and body flow, C0R-011 contract guard; lexical mutable i64 locals/parameters; checked arithmetic and unary negation; eager i64 bitwise operations; checked signed i64 remainder (left-to-right exactly-once operands; dividend-signed result; zero divisor and INT64_MIN%-1 fault with C0R-001); checked i64 shifts (left-to-right exactly-once operands; full signed count 0..63; invalid executed count C0R-010; left discards high bits and zero-fills; right sign-extends); short-circuit and/or (zero is false, any nonzero i64 is true; and evaluates right iff left is nonzero; or evaluates right iff left is zero; left evaluated once, selected right evaluated once; normalized 0/1); logical not and ! (same unary precedence; operand evaluated once, 1 iff zero); both logical operands statically checked; comparisons; structured control flow and definite return; native calls/statements; explicit bounded byte/stream profiles; contextual unsafe scopes; argv and raw six-register Linux syscalls",
+                      semantics="inferred local i64/static byte values; immutable program-lifetime byte literals and complete write(value) with exact global user shadows; typed parameters and returns (i64 or bytes), default i64; checked positional arguments; experimental fn f()->! has no normal result or value payload, independently checked bottom type3 and body flow, C0R-011 contract guard; lexical mutable i64 and static bytes locals/parameters; checked arithmetic and unary negation; eager i64 bitwise operations; checked signed i64 remainder (left-to-right exactly-once operands; dividend-signed result; zero divisor and INT64_MIN%-1 fault with C0R-001); checked i64 shifts (left-to-right exactly-once operands; full signed count 0..63; invalid executed count C0R-010; left discards high bits and zero-fills; right sign-extends); short-circuit and/or (zero is false, any nonzero i64 is true; and evaluates right iff left is nonzero; or evaluates right iff left is zero; left evaluated once, selected right evaluated once; normalized 0/1); logical not and ! (same unary precedence; operand evaluated once, 1 iff zero); both logical operands statically checked; comparisons; structured control flow and definite return; native calls/statements; explicit bounded byte/stream profiles; contextual unsafe scopes; argv and raw six-register Linux syscalls",
                       **dict.fromkeys(("semantic_resolution_verified", "codegen_verified", "control_flow_verified",
                                       "lexical_scope_verified", "function_calls_verified", "parameter_scope_verified",
                                       "byte_memory_verified", "stream_io_verified"), False))
@@ -4980,7 +5415,7 @@ def _c031_component_probe(component: str) -> dict[str, Any]:
     verified = proof["ok"]
     result.update(ok=verified, artifact_sha256=state["actual_sha256"], evidence=proof,
                   exit_code=proof["exit_code"], timed_out=proof["timed_out"],
-                  blocker=_C031_UNMEASURED if verified else proof.get("error", "C0.40 evidence unavailable"),
+                  blocker=_C031_UNMEASURED if verified else proof.get("error", "C0.41 evidence unavailable"),
                   probe_status=("SOURCE_AST_FRONTEND_VERIFIED" if component == "frontend" else "SOURCE_AST_TO_ELF_VERIFIED")
                   if verified else "TIMED_OUT" if proof["timed_out"] else "UNEXPECTED_RESULT")
     for key in tuple(result):
@@ -5028,7 +5463,7 @@ def run_c0_probe() -> dict[str, Any]:
         if scope["proof"] is not None:
             proof = _c031_proof()
             if not proof["ok"]:
-                error = proof.get("error", "C0.40 evidence unavailable")
+                error = proof.get("error", "C0.41 evidence unavailable")
                 for item in (result, *components):
                     for field in tuple(item):
                         if field.endswith(("_verified", "_complete", "_identical")) or field == "source_expectation_matches":

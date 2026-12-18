@@ -256,7 +256,7 @@ Backend C0B-010 text uses separate offset 6825400 rather than overwriting the
 existing diagnostic length table. The ELF buffer remains `[0x800000,0x1000000)`.
 
 The table uses offsets from the generated image base `0x400000`. They
-are file offsets in contiguous executables. For compact /13 files, use
+are file offsets in contiguous executables. For compact /13 and /14 files, use
 the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 
 | Relative address | Purpose |
@@ -299,9 +299,9 @@ The C0.34, C0.36 and C0.37 frozen input sets each include one
 `byte_address` program in both profiles. Their historical ELF digests
 include the corruption. For these fixed-layout programs the regression
 tests check both repaired pointer operands, both message slots, the
-arithmetic text and the signal data byte for byte. Only after those
-checks do they reconstruct the historical spans for hashing against the
-original digests. Any other changed byte fails the digest check. The
+arithmetic text and the signal data byte for byte. The tests reconstruct
+each span only after its check and hash the resulting image against the
+original digest. Any other changed byte fails the digest check. The
 C0.35 set has no affected program. All wire digests remain exact.
 
 Old wide arena/range/fatal entries remain `0x600240`, `0x6003a0`, `0x600400`.

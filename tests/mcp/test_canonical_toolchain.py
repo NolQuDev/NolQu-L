@@ -739,6 +739,28 @@ class CanonicalSdkTests(unittest.TestCase):
 
         asyncio.run(self.session(self.tool, workflow))
 
+    def test_fresh_stdio_typed_label_rejects_wrong_argument(self):
+        source = self.tool / "typed label.nql"
+        example = (ROOT / "examples/canonical/label.nql").read_text()
+        source.write_text(example)
+
+        async def workflow(client):
+            output = self.tool / "typed label"
+            result = await self.call(client, "compile_nql", source_file=source.name,
+                                     backend="canonical", output_file=output.name)
+            self.assertTrue(result["ok"], result)
+            program = self.execute(output, b"")
+            self.assertEqual((program.returncode, program.stdout, program.stderr), (0, b"go\n", b""))
+            before = output.read_bytes(), output.stat().st_mode
+            source.write_text(example.replace('"go\\n"', "3"))
+            rejected = await self.call(client, "compile_nql", source_file=source.name,
+                                       backend="canonical", output_file=output.name)
+            self.assertFalse(rejected["ok"])
+            self.assertIn("C0B-012", rejected["stderr"])
+            self.assertEqual((output.read_bytes(), output.stat().st_mode), before)
+
+        asyncio.run(self.session(self.tool, workflow))
+
     def test_fresh_stdio_native_utility_reads_literal_paths_and_binary_stdin(self):
         source = self.tool / "native reader.nql"
         shutil.copy2(ROOT / "examples/canonical/native_cat.nql", source)
@@ -759,10 +781,11 @@ class CanonicalSdkTests(unittest.TestCase):
             self.assertEqual((actual.returncode, actual.stdout, actual.stderr), (0, payload, b""))
             self.assertEqual((literal.read_bytes(), literal.stat().st_mode), before)
             status = await self.call(client, "canonical_bootstrap_status")
-            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.40", "C0.40"))
+            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.41", "C0.41"))
             self.assertEqual(status["current_c0"], "C0.25")
             for flag in ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
-                         "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified", "logical_bang_verified"):
+                         "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified",
+                         "logical_bang_verified", "typed_signatures_verified"):
                 self.assertIs(status[flag], False, flag)
             for stage in ("full_compiler", "self_hosting", "verified"):
                 self.assertEqual(status["stages"][stage]["status"], "NOT_IMPLEMENTED")

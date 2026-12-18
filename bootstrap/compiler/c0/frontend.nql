@@ -1,10 +1,11 @@
-# Source-to-AST frontend with bottom annotations, built by B0 --compiler-profile.
+# Source-to-AST frontend with typed signatures, built by B0 --compiler-profile.
 # Legacy NQAF/1..5 is unchanged; native scopes/operations use NQAF/6 dialect5.
 # Exact logical keywords select NQAF/9 dialect8; prefixes remain identifiers.
 # Contiguous << and >> select NQAF/10 dialect9 with exact two-byte spans.
 # Percent selects NQAF/11 dialect10, including all preceding operator kinds.
 # Quoted leaves or unshadowed write calls select NQAF/12 dialect11.
 # Prefix bang or a bottom result annotation selects NQAF/13 dialect12.
+# Explicit i64 or bytes parameter/result types select NQAF/14 dialect13.
 # Flat state transitions are intentional: B0 has no nested statement blocks.
 fn main() {
     let got = input_read(1180288, 16)
@@ -88,7 +89,7 @@ fn main() {
         kind = kind + (20 + temp) * (ch == 60) + (22 + temp) * (ch == 62)
         kind = kind + 5 * (ch == 61) * temp + 25 * (ch == 33) * temp
         kind = kind + 54 * (ch == 33) * (temp == 0)
-        kind = kind + 26 * (ch == 44)
+        kind = kind + 26 * (ch == 44) + 60 * (ch == 58)
         kind = kind + 48 * (ch == 38) + 49 * (ch == 94) + 50 * (ch == 124) + 51 * (ch == 126)
         # Longest match: consume two bytes only for contiguous shift punctuation.
         temp = (ch == 60) * (byte_load(pos + 1) == 60) + (ch == 62) * (byte_load(pos + 1) == 62)
@@ -239,7 +240,7 @@ fn main() {
         temp = kind == 58
         byte_store(1180266, (byte_load(1180266) + temp) != 0)
         active = active + temp
-        temp = (kind == 59) + (kind == 54) * (ch == 1)
+        temp = (kind == 59) + (kind == 60) + (kind == 54) * (ch == 1)
         byte_store(1180268, (byte_load(1180268) + temp) != 0)
         active = active + temp
         byte_store(1180161, (byte_load(1180161) + active) != 0)
@@ -257,7 +258,8 @@ fn main() {
     # Parser states: fn/main/(/)/{ = 0..4, statement=5, binding=6, '='=7,
     # expression=8, return separator=10, closing brace=11, EOF=12, done=13,
     # else keyword=14, else brace=15; parameter separator=16, required param=17,
-    # call close=18; annotation bang=19, annotated body brace=20.
+    # call close=18, result type=19, annotated body brace=20,
+    # parameter type=21, separator after typed parameter=22.
     # 1179680 holds block depth; 6488064 is its 16-byte sentinel.
     # Operators at 4194304, stride 12: token u32, reserved u32, kind/precedence.
     # Operand IDs at 5046272, stride 4. Call markers at 5373952, stride 16:
@@ -270,13 +272,14 @@ fn main() {
     # header-start offset per node, written only for a bounded kind45 allocation.
     # [0x6a0000,0x6b0000) holds one exact native/write name class byte per node.
     # Both end before inactive stores at 0x7ff000 and inside the 16 MiB arena.
-    # Scratch [1180240,1180268) is within [0x120000,0x130000).
+    # Scratch [1180240,1180280) is within [0x120000,0x130000).
     # 1180263 selects logical function envelopes and NQAF/9 dialect8.
     # 1180264 selects shift function envelopes and NQAF/10 dialect9.
     # 1180265 selects remainder function envelopes and NQAF/11 dialect10.
     # 1180266 selects static bytes NQAF/12 dialect11; 1180267 is write's
     # exact global user shadow, separate from native permission/class flags.
     # 1180268 selects /13; 1180272..75 current FN ID, 1180276..79 arrow offset.
+    # 1180269 upgrades /13 to /14, 1180270 holds the current annotation flag.
     # NQSC scratch 1180288..303 is separate and keeps its existing lifetime.
     # Action18 opens unsafe directly into statement state5; action9 closes it.
     while ok * (state != 13) {
@@ -311,8 +314,25 @@ fn main() {
         active = ((byte_load(1180202) == 3) + (byte_load(1180202) == 17)) * (kind == 4) * byte_load(1180161)
         byte_store(1180200, byte_load(1180200) + 11 * active)
         state = 16 * active + state * (active == 0)
-        active = (byte_load(1180202) == 16) * ((kind == 26) + (kind == 11))
+        active = ((byte_load(1180202) == 16) + (byte_load(1180202) == 22)) * ((kind == 26) + (kind == 11))
         state = active * (17 * (kind == 26) + 4 * (kind == 11)) + state * (active == 0)
+        byte_store(1180201, byte_load(1180201) + active)
+
+        # The only colon position is after an unannotated parameter.
+        active = (byte_load(1180202) == 16) * (kind == 60)
+        state = 21 * active + state * (active == 0)
+        byte_store(1180201, byte_load(1180201) + active)
+        # These remain identifiers in every other position.
+        temp = (kind == 4) * (ch == 3) * (byte_load(start) == 105) * (byte_load(start + 1) == 54) * (byte_load(start + 2) == 52)
+        index = (kind == 4) * (ch == 5) * (byte_load(start) == 98) * (byte_load(start + 1) == 121)
+        index = index * (byte_load(start + 2) == 116) * (byte_load(start + 3) == 101) * (byte_load(start + 4) == 115)
+        active = (byte_load(1180202) == 21) * (temp + index)
+        byte_store(1180270, 3 * temp + 2 * index + (kind == 54) * (ch == 1))
+        byte_store(1180269, (byte_load(1180269) + active + (byte_load(1180202) == 19) * (temp + index)) != 0)
+        # The last node is the real kind40. No allocation occurs on ':'.
+        index = (2097153 + (nodes - 1) * 32) * active + 8384512 * (active == 0)
+        byte_store(index, byte_load(1180270))
+        state = 22 * active + state * (active == 0)
         byte_store(1180201, byte_load(1180201) + active)
 
         # Only the signature's post-parameter state can consume an arrow.
@@ -326,7 +346,7 @@ fn main() {
         byte_store(index + 1, start / 256)
         byte_store(index + 2, start / 65536)
         byte_store(index + 3, start / 16777216)
-        active = (byte_load(1180202) == 19) * (kind == 54) * (ch == 1)
+        active = (byte_load(1180202) == 19) * (byte_load(1180270) != 0)
         byte_store(1180200, byte_load(1180200) + 22 * active)
         byte_store(1180201, byte_load(1180201) + active)
         state = 20 * active + state * (active == 0)
@@ -461,6 +481,8 @@ fn main() {
         index = index + 9 * ((temp == 10) + (temp == 11)) + 10 * (temp == 12) + 4 * (14 <= temp)
         temp = (temp == 19) + (temp == 20) + (byte_load(1180202) == 4) * ((kind == 59) + (kind == 17) + (kind == 54) + (kind == 22))
         index = index * (temp == 0) + 17 * (temp != 0)
+        temp = (byte_load(1180202) == 21) + (byte_load(1180202) == 22)
+        index = index * (temp == 0) + 19 * temp
         byte_store(1180163, index)
         ok = ok * ((byte_load(1180201) + byte_load(1180200)) != 0)
         ok = ok * ((byte_load(1180200) != 5) + (byte_load(1180200) == 5) * (2 <= values))
@@ -572,15 +594,15 @@ fn main() {
         temp = (active == 22) * ok
         index = byte_load(1180272) + 256 * byte_load(1180273) + 65536 * byte_load(1180274) + 16777216 * byte_load(1180275)
         index = (2097152 + (index - 1) * 32) * temp + 8384512 * (temp == 0)
-        byte_store(index + 1, temp)
+        byte_store(index + 1, byte_load(1180270))
         ch = byte_load(1180276) + 256 * byte_load(1180277) + 65536 * byte_load(1180278) + 16777216 * byte_load(1180279)
         byte_store(index + 24, ch)
         byte_store(index + 25, ch / 256)
         byte_store(index + 26, ch / 65536)
         byte_store(index + 27, ch / 16777216)
         # Allocation dispatch clears start on actions without nodes. Read the
-        # actual bang token offset to include every intervening trivia byte.
-        ch = 1 + byte_load(327684 + pos * 12) + 256 * byte_load(327685 + pos * 12) + 65536 * byte_load(327686 + pos * 12) + 16777216 * byte_load(327687 + pos * 12) - ch
+        # result token end to include every intervening trivia byte.
+        ch = byte_load(327688 + pos * 12) + byte_load(327684 + pos * 12) + 256 * byte_load(327685 + pos * 12) + 65536 * byte_load(327686 + pos * 12) + 16777216 * byte_load(327687 + pos * 12) - ch
         byte_store(index + 28, ch)
         byte_store(index + 29, ch / 256)
         byte_store(index + 30, ch / 65536)
@@ -860,6 +882,7 @@ fn main() {
     kind = kind * (byte_load(1180265) == 0) + 10 * byte_load(1180265)
     kind = kind * (byte_load(1180266) == 0) + 11 * byte_load(1180266)
     kind = kind * (byte_load(1180268) == 0) + 12 * byte_load(1180268)
+    kind = kind + byte_load(1180269)
     byte_store(6553600, 78)
     byte_store(6553601, 81)
     byte_store(6553602, 65)
@@ -868,7 +891,7 @@ fn main() {
     byte_store(6553604, byte_load(6553604) * (byte_load(1180264) == 0) + 10 * byte_load(1180264))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180265) == 0) + 11 * byte_load(1180265))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180266) == 0) + 12 * byte_load(1180266))
-    byte_store(6553604, byte_load(6553604) * (byte_load(1180268) == 0) + 13 * byte_load(1180268))
+    byte_store(6553604, byte_load(6553604) * (byte_load(1180268) == 0) + 13 * byte_load(1180268) + byte_load(1180269))
     byte_store(6553605, 16 + 16 * active)
     byte_store(6553608, count)
     byte_store(6553609, count / 256)
@@ -2181,79 +2204,7 @@ fn main() {
     byte_store(6560699, 101)
     byte_store(6560700, 115)
     byte_store(6560701, 10)
-    # : error[C0P-016]: invalid return annotation; use -> ! after parameters
-    byte_store(6558613, 71)
-    byte_store(6560744, 58)
-    byte_store(6560745, 32)
-    byte_store(6560746, 101)
-    byte_store(6560747, 114)
-    byte_store(6560748, 114)
-    byte_store(6560749, 111)
-    byte_store(6560750, 114)
-    byte_store(6560751, 91)
-    byte_store(6560752, 67)
-    byte_store(6560753, 48)
-    byte_store(6560754, 80)
-    byte_store(6560755, 45)
-    byte_store(6560756, 48)
-    byte_store(6560757, 49)
-    byte_store(6560758, 54)
-    byte_store(6560759, 93)
-    byte_store(6560760, 58)
-    byte_store(6560761, 32)
-    byte_store(6560762, 105)
-    byte_store(6560763, 110)
-    byte_store(6560764, 118)
-    byte_store(6560765, 97)
-    byte_store(6560766, 108)
-    byte_store(6560767, 105)
-    byte_store(6560768, 100)
-    byte_store(6560769, 32)
-    byte_store(6560770, 114)
-    byte_store(6560771, 101)
-    byte_store(6560772, 116)
-    byte_store(6560773, 117)
-    byte_store(6560774, 114)
-    byte_store(6560775, 110)
-    byte_store(6560776, 32)
-    byte_store(6560777, 97)
-    byte_store(6560778, 110)
-    byte_store(6560779, 110)
-    byte_store(6560780, 111)
-    byte_store(6560781, 116)
-    byte_store(6560782, 97)
-    byte_store(6560783, 116)
-    byte_store(6560784, 105)
-    byte_store(6560785, 111)
-    byte_store(6560786, 110)
-    byte_store(6560787, 59)
-    byte_store(6560788, 32)
-    byte_store(6560789, 117)
-    byte_store(6560790, 115)
-    byte_store(6560791, 101)
-    byte_store(6560792, 32)
-    byte_store(6560793, 45)
-    byte_store(6560794, 62)
-    byte_store(6560795, 32)
-    byte_store(6560796, 33)
-    byte_store(6560797, 32)
-    byte_store(6560798, 97)
-    byte_store(6560799, 102)
-    byte_store(6560800, 116)
-    byte_store(6560801, 101)
-    byte_store(6560802, 114)
-    byte_store(6560803, 32)
-    byte_store(6560804, 112)
-    byte_store(6560805, 97)
-    byte_store(6560806, 114)
-    byte_store(6560807, 97)
-    byte_store(6560808, 109)
-    byte_store(6560809, 101)
-    byte_store(6560810, 116)
-    byte_store(6560811, 101)
-    byte_store(6560812, 114)
-    byte_store(6560813, 115)
-    byte_store(6560814, 10)
+
     while pos < error {
         temp = byte_load(pos) == 10
         index = index + temp
@@ -2279,6 +2230,38 @@ fn main() {
     }
     error_write(pos + 1, (6557728 - pos) * (ok == 0))
     index = byte_load(1180163)
+    # : error[C0P-016]: invalid return annotation; use -> i64, -> bytes or -> !
+    byte_store(6558613, 74)
+    pos = 0
+    temp = 0
+    while (index == 17) * (pos < 74) {
+        kind = pos / 8
+        ch = 6589451742132641850 * (kind == 0) + 6716609977258094659 * (kind == 1) + 7596553832753602618 * (kind == 2)
+        ch = ch + 7958552634295722084 * (kind == 3) + 8386112003083493664 * (kind == 4) + 7310315401448943465 * (kind == 5)
+        ch = ch + 3185230661598194976 * (kind == 6) + 7310601557483859232 * (kind == 7) + 2323344075151843443 * (kind == 8)
+        ch = ch + 2593 * (kind == 9)
+        active = pos == kind * 8
+        temp = temp * (active == 0) + ch * active
+        byte_store(6560744 + pos, temp)
+        temp = temp / 256
+        pos = pos + 1
+    }
+    # : error[C0P-017]: invalid parameter annotation; use name: i64 or name: bytes
+    byte_store(6558615, 77)
+    pos = 0
+    temp = 0
+    while (index == 19) * (pos < 77) {
+        kind = pos / 8
+        ch = 6589451742132641850 * (kind == 0) + 6716891452234805315 * (kind == 1) + 7596553832753602618 * (kind == 2)
+        ch = ch + 7308604914181087332 * (kind == 3) + 8029476549083424116 * (kind == 4) + 2322571457629282676 * (kind == 5)
+        ch = ch + 7308604895909999477 * (kind == 6) + 8245844851361914938 * (kind == 7) + 7070715622272888352 * (kind == 8)
+        ch = ch + 44885701753 * (kind == 9)
+        active = pos == kind * 8
+        temp = temp * (active == 0) + ch * active
+        byte_store(6561000 + pos, temp)
+        temp = temp / 256
+        pos = pos + 1
+    }
     # Slot 18 is the spelling-specific C0P-007. Unpack its little-endian
     # words only when reporting this error. The public code and span are shared.
     # : error[C0P-007]: unexpected ! after an operand; use !x or a != b

@@ -57,13 +57,16 @@ class NativeRuntimeTests(unittest.TestCase):
         arithmetic = b'error[C0R-001]: integer overflow or division by zero; check operands\n'
         signal_error = b'input:1:1: error[C0R-002]: cannot ignore SIGPIPE; check kernel signal support\n'
         action = struct.pack('<4Q', 1, 0, 0, 0)
-        for compact, op in ((False, 'let n=arg_count()'), (True, 'let n=arg_copy(0,0,1024)'),
-                            (False, raw_body('byte_address(0,1)')),
-                            (True, 'if 0 {' + raw_body('syscall6(39,0)') + '}')):
-            with self.subTest(op=op, compact=compact, profile=profile):
+        for version, op in ((6, 'let n=arg_count()'), (13, 'let n=arg_copy(0,0,1024)'),
+                            (6, raw_body('byte_address(0,1)')),
+                            (13, 'if 0 {' + raw_body('syscall6(39,0)') + '}'),
+                            (14, 'let n=arg_count()+arg_copy(0,0,1024)')):
+            with self.subTest(op=op, version=version, profile=profile):
+                compact = version >= 13
+                result_type = '->i64' if version == 14 else ''
                 expr = '!(1/0)' if compact else '(1/0)'
-                binary = self.program('fn main(){' + op + '\nreturn ' + expr + '}', profile)
-                self.assertEqual(self.wire[4], 13 if compact else 6)
+                binary = self.program('fn main()' + result_type + '{' + op + '\nreturn ' + expr + '}', profile)
+                self.assertEqual(self.wire[4], version)
                 result = run_native(binary)
                 line = self.source.count(b'\n') + 1
                 column = 11 if compact else 10

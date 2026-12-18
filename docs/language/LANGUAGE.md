@@ -114,7 +114,7 @@ sign, and zero divisors or INT64_MIN%-1 fault with located C0R-001/70. This
 checked-quotient policy and independent /11 validation are defined in
 [REMAINDER.md](../../bootstrap/compiler/c0/REMAINDER.md); it does not change R0.
 
-Experimental C0.40 precedence, highest first, is calls/grouping, right-associative
+Experimental C0.41 precedence, highest first, is calls/grouping, right-associative
 prefix `-`/`~`/`not`/`!`, `*`/`/`/`%`, `+`/`-`, `<<`/`>>`, relational, equality,
 `&`, `^`, `|`, `and`, `or`. Binary operators associate left.
 Thus `6&3==2` means `6&(3==2)`. R0 keeps its shared
@@ -168,9 +168,41 @@ print 1
 }
 ```
 
+### Passing static bytes in canonical Core
+
+The experimental [C0.41 compiler](../../bootstrap/compiler/c0/SIGNATURES.md)
+accepts `i64` and `bytes` on parameters and results. An omitted type is
+`i64`. An explicit inhabited annotation selects NQAF/14 for the unit.
+
+```text
+fn main() -> i64 {
+    let count = write(label(!0, "go\n"))
+    return count != 3
+}
+
+fn label(ready: i64, name: bytes) -> bytes {
+    if ready { return name }
+    return "wait\n"
+}
+```
+
+Run `./nqlc --backend canonical --run examples/canonical/label.nql`.
+The caller passes the value `1` and an immutable three-byte label. The
+descriptor remains valid when the helper returns. The program prints `go`
+followed by a newline and exits with status 0. Substituting `3` for the
+label produces `C0B-012` at the second argument with `expected bytes, got i64`.
+Use `!count` to test a zero count. Negating the label itself produces
+`expected i64, got bytes` because the operator tests an integer.
+
+The same rule applies inside a lexical `unsafe` block. A call to
+`byte_address(0, count)` still needs explicit authority and a checked span.
+Substituting `label(1, "go")` for `count` fails the integer requirement even
+there. Static descriptors cannot be passed as addresses. Use `-> !` only
+for a result that never returns to its caller.
+
 ### Using `!` in canonical Core
 
-Select the experimental C0.40 frontend and backend with `nqlc --backend canonical`.
+Select the experimental C0.41 frontend and backend with `nqlc --backend canonical`.
 
 | Form | Meaning | Example |
 | --- | --- | --- |
@@ -230,8 +262,9 @@ false. The diagnostic at a closing brace means execution could reach
 the end of the function.
 
 The choice between `!` and `not` can matter when a function ends at an
-`if`. A prefix `!` or a result declaration `-> !` selects NQAF/13 for
-the whole source file. Compare these three files independently.
+`if`. In a file without explicit inhabited annotations, a prefix `!` or a
+result declaration `-> !` selects NQAF/13 for the whole source file. The
+same flow rules apply to /14. Compare these three files independently.
 
 | Complete source | Canonical compiler result |
 | --- | --- |

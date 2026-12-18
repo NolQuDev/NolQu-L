@@ -1,0 +1,10 @@
+# Write a static label and return success for a complete write.
+fn main() -> i64 {
+    let count = write(label(!0, "go\n"))
+    return count != 3
+}
+
+fn label(ready: i64, name: bytes) -> bytes {
+    if ready { return name }
+    return "wait\n"
+}

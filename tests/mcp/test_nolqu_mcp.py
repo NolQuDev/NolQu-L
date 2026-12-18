@@ -1,5 +1,6 @@
 import asyncio
 import ast
+import functools
 import hashlib
 import importlib.util
 import json
@@ -21,13 +22,100 @@ C040_GENERATION_SELECTORS = (
     "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
     "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
 )
+C041_SIGNATURE_SELECTOR = "test_c0_signatures.SignatureTests.test_generation_signature_contract"
+C041_GENERATION_ADDITIONS = (*C040_GENERATION_SELECTORS, C041_SIGNATURE_SELECTOR)
+SIGNATURE_METHODS = (
+    "test_independent_wire_and_runtime",
+    "test_contextual_names_and_legacy_bytes",
+    "test_header_trivia_flags_and_wide_offsets",
+    "test_reject_malformed_types_at_source",
+    "test_corrupted_signature_records_and_spellings",
+    "test_all_six_positions_and_single_evaluation",
+    "test_returns_aliasing_shadowing_and_recursion",
+    "test_inhabited_results_and_divergent_paths",
+    "test_unsafe_does_not_change_signature_types",
+    "test_inert_i64_annotations_preserve_machine_bytes",
+    "test_seeded_mixed_parameters",
+    "test_descriptor_register_abi_and_rx_lifetime",
+    "test_same_width_wire_value_substitutions_fail_closed",
+    "test_generation_signature_contract",
+)
 
 
 def unittest_transcript(selectors):
     """Synthetic command-boundary output; never compiler qualification."""
     return ("".join(f"{selector.rsplit('.', 1)[1]} ({selector}) ... ok\n"
                     for selector in selectors)
-            + "\n" + "-" * 70 + f"\nRan {len(selectors)} tests in 1.000s\n\nOK\n")
+            + "\n" + "-" * 70 + f"\nRan {len(selectors)} test{'' if len(selectors) == 1 else 's'} in 1.000s\n\nOK\n")
+
+
+@functools.cache
+def fixture_selectors(suffix, standalone=True):
+    """Model the loader from the original files, never a mutated test tree."""
+    name = "test_c0_" + suffix
+    module = ast.parse((REPO_ROOT / "tests/bootstrap" / (name + ".py")).read_bytes())
+    prefix = "__main__" if standalone else name
+    return tuple(sorted(f"{prefix}.{cls.name}.{node.name}"
+                        for cls in module.body if isinstance(cls, ast.ClassDef)
+                        for node in cls.body if isinstance(node, ast.FunctionDef)
+                        and node.name.startswith("test_")))
+
+
+@functools.cache
+def gate_transcript(gate):
+    def quiet(count):
+        return "." * count + "\n" + "-" * 70 + f"\nRan {count} tests in 1.000s\n\nOK\n"
+    if gate == "c0_frontend":
+        return "".join(map(quiet, (14, 18, 2, 2, 4)))
+    if gate == "c0_backend":
+        native = [s for part in ("frontend", "backend", "runtime", "program")
+                  for s in fixture_selectors("native_" + part, False)]
+        return ("".join(map(quiet, (16, 13, 17, 9, 11, 12)))
+                + unittest_transcript(fixture_selectors("short_circuit"))
+                + quiet(13) + quiet(29) + unittest_transcript(native))
+    assert gate == "c0_capacity"
+    return "".join(unittest_transcript(fixture_selectors(part)) for part in (
+        "capacity_frontend", "capacity_backend", "compiler_profile", "shifts", "remainder",
+        "static_bytes_frontend", "static_bytes", "never_frontend", "never", "signatures",
+        "component_generations"))
+
+
+def write_generation_fixture(path, selectors):
+    """Keep all six genuine method definitions even when replacing the selector set."""
+    source = (REPO_ROOT / "tests/bootstrap" / path.name).read_text()
+    assignment, = (node for node in ast.parse(source).body if isinstance(node, ast.Assign)
+                   and any(isinstance(t, ast.Name) and t.id == "GENERATION_ORACLES" for t in node.targets))
+    lines = source.splitlines(keepends=True)
+    lines[assignment.lineno - 1:assignment.end_lineno] = ["GENERATION_ORACLES = " + repr(tuple(selectors)) + "\n"]
+    path.write_text("".join(lines))
+
+
+def gate_fixture_proof(mcp, directory, work, receipt):
+    """Supply a distinct, explicitly synthetic receipt at the validator seam."""
+    path = directory / "test_actual_sources_build_and_rebuild-synthetic" / "receipt.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"unit_only": True, "machine": receipt}, default=str))
+    return {"unit_only_validation_control": True, "generation_receipt_sha256": mcp._sha256(path),
+            "native_machine_artifacts": mcp._c031_native_evidence(receipt, work)}
+
+
+def record_gate_files(directory, result):
+    """Bind simulated lifecycle records to the actual fixture streams."""
+    lifecycle = directory / "lifecycle.json"
+    if not lifecycle.exists():
+        keys = ("exit_code", "timed_out", "cleanup_complete", "interrupted", "leaked_descendants")
+        lifecycle.write_text(json.dumps({key: result[key] for key in keys}))
+        (directory / "supervisor.stderr").write_bytes(b"")
+    for name in ("stdout", "stderr", "lifecycle.json", "supervisor.stderr"):
+        path = directory / name
+        data = path.read_bytes()
+        result[name + "_file"] = dict(path=str(path), bytes=len(data),
+                                      sha256=hashlib.sha256(data).hexdigest())
+    return result
+
+
+def signature_transcript():
+    return unittest_transcript(tuple(f"__main__.SignatureTests.{m}" for m in sorted(SIGNATURE_METHODS)))
 
 
 def never_suite_transcripts():
@@ -215,7 +303,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
             self.assertFalse(result["ok"])
             self.assertFalse(result["semantic_resolution_verified"])
             self.assertFalse(result["codegen_verified"])
-            self.assertEqual(result["backend_version"], "C0.40")
+            self.assertEqual(result["backend_version"], "C0.41")
             self.assertEqual(result["source_capacity"], 262144)
             self.assertEqual(result["token_capacity"], 65536)
             self.assertEqual(result["node_capacity"], 65536)
@@ -269,7 +357,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
             result = self.mcp.run_c0_frontend_probe()
         self.assertFalse(result["ok"])
         self.assertEqual(result["probe_status"], "UNEXPECTED_RESULT")
-        self.assertEqual(result["frontend_version"], "C0.40")
+        self.assertEqual(result["frontend_version"], "C0.41")
         self.assertIn("NQAF/5", result["format"])
         self.assertIn("NQAF/8", result["format"])
         self.assertIn("NQAF/9", result["format"])
@@ -326,26 +414,18 @@ class NolQuMcpCoreTests(unittest.TestCase):
             "c0_frontend": "PASS c0-frontend\n",
             "c0_backend": ("PASS c0-control-flow\nPASS c0-functions\nPASS c0-return-flow\nPASS c0-unary-negation\nPASS c0-bitwise\nPASS c0-short-circuit\nPASS c0-runtime-io\n"
                            "PASS c0-capacity-backend\nPASS c0-native-os\nPASS c0-backend\n"),
-            "c0_capacity": "PASS c0-shifts\nPASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-capacity\nPASS c0-component-generations\n",
+            "c0_capacity": "PASS c0-shifts\nPASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-capacity\nPASS c0-component-generations\n",
         }
         name = pathlib.Path(command[-1]).stem
         directory.mkdir()
         stdout = markers[name]
-        methods = ()
-        if name == "c0_backend":
-            module = ast.parse((self.root / "tests/bootstrap/test_c0_short_circuit.py").read_text())
-            suite = next(node for node in module.body
-                         if isinstance(node, ast.ClassDef) and node.name == "ShortCircuitTests")
-            methods = [node.name for node in suite.body
-                       if isinstance(node, ast.FunctionDef) and node.name.startswith("test_")]
-        stderr = ("".join(f"\nRan {count} tests in 1.0s\n\nOK\n" for count in (18, 29, 20, 18, 14, 17, 17))
-                  + "".join(never_suite_transcripts()) + "\nRan 6 tests in 1.0s\n\nOK\n"
-                  if name == "c0_capacity" else "".join(f"\nRan {count} tests in 1.0s\n\nOK\n" for count in (16,13,17,9,11,12,len(methods),13,29,23)) if name == "c0_backend" else "")
+        stderr = gate_transcript(name)
         (directory / "stdout").write_text(stdout)
         (directory / "stderr").write_text(stderr)
-        return dict(ok=True, exit_code=0, timed_out=False, cleanup_complete=True,
-                    interrupted=False, leaked_descendants=False, command=command,
-                    stdout=stdout, stderr=stderr, duration_ms=0)
+        return record_gate_files(directory, dict(
+            ok=True, exit_code=0, timed_out=False, cleanup_complete=True,
+            interrupted=False, leaked_descendants=False, command=command,
+            stdout=stdout, stderr=stderr, duration_ms=0))
 
     def test_c031_valid_fixture_reaches_generation_validation(self):
         self.c031_probe_fixture()
@@ -355,8 +435,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
         def unit_validate(directory, before):
             # Handmade trace bytes, not a run of the compiler/generation gates.
             work, receipt = NativeProofTests.machine_fixture(self, directory)
-            return {"unit_only_validation_control": True,
-                    "native_machine_artifacts": self.mcp._c031_native_evidence(receipt, work)}
+            return gate_fixture_proof(self.mcp, directory, work, receipt)
 
         for probe in (self.mcp.run_c0_frontend_probe, self.mcp.run_c0_backend_probe):
             # Unit-only positive control of the command/validator seam, not real proof.
@@ -489,6 +568,58 @@ class NolQuMcpCoreTests(unittest.TestCase):
             self.assertEqual(self.mcp.canonical_bootstrap_status()["stages"][stage]["status"],
                              "NOT_IMPLEMENTED")
 
+    def test_c031_lifecycle_reader_requires_a_complete_bounded_record(self):
+        base = dict(exit_code=0, timed_out=False, cleanup_complete=True,
+                    interrupted=False, leaked_descendants=False)
+        wire = json.dumps(base).encode()
+        for index, data in enumerate((
+                wire, wire.ljust(4096), wire.ljust(4097), wire[:-1], wire + b"\xff", b"[]",
+                b'{"exit_code":0,' + wire[1:], b"[" * 1600 + b"]" * 1600,
+                json.dumps({**base, "exit_code": False}).encode(),
+                json.dumps({**base, "leaked_descendants": 0}).encode(),
+                json.dumps({**base, "command": []}).encode())):
+            with self.subTest(index=index):
+                directory = self.root / f"command-{index}"
+                script = ("from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n"
+                          "(root / 'stdout').touch()\n(root / 'stderr').touch()\n"
+                          f"(root / 'lifecycle.json').write_bytes({data!r})\n")
+                with mock.patch.object(self.mcp, "_C031_SUPERVISOR", script):
+                    result = self.mcp._c031_command(["unit"], directory, 5)
+                self.assertIs(result["ok"], index < 2)
+                self.assertEqual(result["command"], ["unit"])
+                self.assertEqual((directory / "lifecycle.json").read_bytes(), data)
+                if index >= 2:
+                    self.assertFalse(result["cleanup_complete"])
+                    self.assertIn("error", result)
+        for code in (0, 23):
+            with self.subTest(missing="stdout", code=code):
+                data = json.dumps({**base, "exit_code": code}).encode()
+                script = ("from pathlib import Path\nimport sys\nroot = Path(sys.argv[1])\n"
+                          "(root / 'stderr').write_bytes(b'partial diagnostics')\n"
+                          f"(root / 'lifecycle.json').write_bytes({data!r})\n")
+                with mock.patch.object(self.mcp, "_C031_SUPERVISOR", script):
+                    result = self.mcp._c031_command(["unit"], self.root / f"missing-{code}", 5)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["exit_code"], code)
+                self.assertEqual(result["stderr"], "partial diagnostics")
+                self.assertIn("stdout", result["error"])
+                self.assertIn("supervisor.stderr_file", result)
+        path = self.root / "lifecycle.json"
+        path.symlink_to(self.root / "command-0/lifecycle.json")
+        with self.assertRaises((ValueError, OSError)):
+            self.mcp._c031_gate_data(path)
+        path.unlink()
+        os.mkfifo(path)
+        real_open = os.open
+
+        def nonblocking_open(path, flags):
+            self.assertTrue(flags & os.O_NONBLOCK)
+            return real_open(path, flags)
+
+        with mock.patch.object(self.mcp.os, "open", side_effect=nonblocking_open):
+            with self.assertRaises((ValueError, OSError)):
+                self.mcp._c031_gate_data(path)
+
     def test_c031_scoped_runner_preserves_raw_output_before_display_truncation(self):
         interpreter = os.path.abspath(sys.executable)
         # This relative executable exists only in the server's startup
@@ -550,6 +681,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
             "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py",
             "tests/bootstrap/c031_debugger.py", "tests/bootstrap/c0_capacity.sh",
             "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
+            "tests/bootstrap/test_c0_signatures.py",
             "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
             "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
             "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
@@ -568,6 +700,11 @@ class NolQuMcpCoreTests(unittest.TestCase):
             "GENERATION_ORACLES = " + repr(selectors) + "\n")
         (self.root / "tests/bootstrap/fixtures/c031/predecessor/hashes.json").write_text(
             json.dumps(dict(artifacts=predecessors)))
+        # The reduced parser fixture still checks each named oracle against real source.
+        for module in {s.split(".")[0] for s in selectors}:
+            name = f"tests/bootstrap/{module}.py"
+            shutil.copyfile(REPO_ROOT / name, self.root / name)
+            inputs.add(name)
         before = {name: self.mcp._c031_fingerprint(self.root / name) for name in inputs}
         artifacts = {}
         for generation in ("A1", "A2", "B", "C", "predecessor"):
@@ -2134,15 +2271,15 @@ class ShortCircuitProofTests(unittest.TestCase):
             (directory / (component + ".nql")).write_text("# source presence only\n")
         with mock.patch.object(self.mcp, "_c031_proof", side_effect=AssertionError("metadata ran proof")):
             status = self.mcp.canonical_bootstrap_status()
-            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.40", "C0.40"))
+            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.41", "C0.41"))
             for result in (status, self.mcp.run_c0_frontend_probe(), self.mcp.run_c0_backend_probe()):
                 self.assertIs(result.get("short_circuit_verified"), False)
                 self.assertFalse(result["full_compiler_verified"])
                 self.assertFalse(result["self_hosting_verified"])
             frontend = self.mcp.run_c0_frontend_probe()
             backend = self.mcp.run_c0_backend_probe()
-            self.assertEqual(frontend["frontend_version"], "C0.40")
-            self.assertEqual(backend["backend_version"], "C0.40")
+            self.assertEqual(frontend["frontend_version"], "C0.41")
+            self.assertEqual(backend["backend_version"], "C0.41")
             self.assertIn("NQAF/9", frontend["format"])
             self.assertIn("NQAF/9", backend["input_format"])
             for meaning in ("short-circuit", "and evaluates right iff left is nonzero",
@@ -2167,20 +2304,19 @@ class ShortCircuitProofTests(unittest.TestCase):
             if not suite or suite_count is not None:
                 # The new suite follows the six legacy suites. Change only its
                 # summary; the old backend suite also has sixteen methods.
-                summaries = list(re.finditer(r"\nRan [0-9]+ tests in 1\.0s\n\nOK\n", result["stderr"]))
+                summaries = list(re.finditer(r"\nRan [0-9]+ tests in 1\.000s\n\nOK\n", result["stderr"]))
                 start, end = summaries[6].span()
-                summary = f"\nRan {suite_count} tests in 1.0s\n\nOK\n" if suite else ""
+                summary = f"\nRan {suite_count} tests in 1.000s\n\nOK\n" if suite else ""
                 result["stderr"] = result["stderr"][:start] + summary + result["stderr"][end:]
             (directory / "stdout").write_text(result["stdout"])
             (directory / "stderr").write_text(result["stderr"])
-        return result
+        return record_gate_files(directory, result)
 
     def short_circuit_unit_validation(self, directory, before):
         # A complete unit-only seam ensures an unrelated archival failure cannot
         # make missing-marker/missing-suite negatives appear to pass.
         work, receipt = NativeProofTests.machine_fixture(self, directory)
-        return {"unit_only_validation_control": True,
-                "native_machine_artifacts": self.mcp._c031_native_evidence(receipt, work)}
+        return gate_fixture_proof(self.mcp, directory, work, receipt)
 
     def test_short_circuit_gate_rejects_missing_marker(self):
         self.short_circuit_gate_fixture()
@@ -2222,12 +2358,22 @@ class ShortCircuitProofTests(unittest.TestCase):
         self.assertIn("complete required unittest suites", rejected["blocker"])
         validate.assert_not_called()
 
-    def assert_short_circuit_source_rejected(self, source, *, suite_count=None):
+    def assert_short_circuit_source_rejected(self, source, *, reported_methods=None):
         # Mutation precedes _c031_inputs(), so the real outer fingerprint gate
         # binds this source normally. Only the command/generation seams are fake.
         (self.root / "tests/bootstrap/test_c0_short_circuit.py").write_text(source)
-        def command(*args, **kwargs):
-            return self.short_circuit_gate_result(*args, **kwargs, suite_count=suite_count)
+        def command(argv, directory, *args, **kwargs):
+            result = self.short_circuit_gate_result(argv, directory, *args, **kwargs)
+            if reported_methods is not None and pathlib.Path(argv[-1]).stem == "c0_backend":
+                full = unittest_transcript(fixture_selectors("short_circuit"))
+                short = unittest_transcript(tuple(f"__main__.ShortCircuitTests.{name}"
+                                                  for name in sorted(reported_methods)))
+                self.assertIn(full, result["stderr"])
+                self.assertNotEqual(full, short)
+                result["stderr"] = result["stderr"].replace(full, short)
+                (directory / "stderr").write_text(result["stderr"])
+                record_gate_files(directory, result)
+            return result
         with mock.patch.object(self.mcp, "_c031_command", side_effect=command), mock.patch.object(
                 self.mcp, "_c031_validate", side_effect=self.short_circuit_unit_validation) as validate:
             result = self.mcp.run_c0_backend_probe()
@@ -2250,9 +2396,9 @@ class ShortCircuitProofTests(unittest.TestCase):
                 f"    def {name}(self): pass\n" for name in methods)
             # Both an honestly truncated log (15 or 1) and a claimed full log
             # must be rejected, without reaching generation validation.
-            for suite_count in (None, 16):
-                with self.subTest(failure=failure, log="matching source" if suite_count is None else "claimed full"):
-                    self.assert_short_circuit_source_rejected(source, suite_count=suite_count)
+            for report in (methods, None):
+                with self.subTest(failure=failure, log="matching source" if report else "claimed full"):
+                    self.assert_short_circuit_source_rejected(source, reported_methods=report)
 
     def test_short_circuit_gate_rejects_source_renamed_before_probe(self):
         self.short_circuit_gate_fixture()
@@ -2304,7 +2450,7 @@ class ShortCircuitProofTests(unittest.TestCase):
                     if stage["label"].endswith("-named-oracles"):
                         stage["command"] = stage["command"][:7] + selectors
                         stream = pathlib.Path(stage["prefix"] + ".stderr")
-                        stream.write_text(f"\nRan {len(selectors)} tests in 1.0s\n\nOK\n")
+                        stream.write_text(f"\nRan {len(selectors)} tests in 1.000s\n\nOK\n")
                         stage["stderr"] = self.mcp._c031_fingerprint(stream)
                 self.receipt_path.write_text(json.dumps(changed))
                 # Isolate the named-oracle contract from the outer source hash
@@ -2400,20 +2546,23 @@ class ShiftProofTests(unittest.TestCase):
                 f"    def {name}(self): pass\n" for name in self.REVIEWED_METHODS))
 
     def shift_gate_result(self, argv, directory, timeout, env=None, *, marker=True,
-                          suite=True, suite_count=18, skip=False):
+                          suite=True, reported_methods=None, skip=False):
         result = NolQuMcpCoreTests.c031_gate_result(self, argv, directory, timeout, env)
         if pathlib.Path(argv[-1]).stem == "c0_capacity":
-            result["stdout"] = "PASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-capacity\nPASS c0-component-generations\n"
+            result["stdout"] = "PASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-capacity\nPASS c0-component-generations\n"
             if marker:
                 result["stdout"] = "PASS c0-shifts\n" + result["stdout"]
-            counts = [18, 29, 20] + ([suite_count] if suite else []) + [14, 17, 17]
-            result["stderr"] = ("".join(f"\nRan {count} tests in 1.0s\n\nOK\n" for count in counts)
-                                + "".join(never_suite_transcripts()) + "\nRan 6 tests in 1.0s\n\nOK\n")
+            selected = fixture_selectors("shifts")
+            block = unittest_transcript(selected)
+            if reported_methods is not None:
+                selected = tuple(f"__main__.ShiftTests.{name}" for name in sorted(reported_methods))
+            changed = unittest_transcript(selected) if suite else ""
+            result["stderr"] = result["stderr"].replace(block, changed)
             if skip:
                 result["stderr"] += "test_hidden (test_c0_shifts.ShiftTests.test_hidden) ... skipped 'synthetic'\n"
             (directory / "stdout").write_text(result["stdout"])
             (directory / "stderr").write_text(result["stderr"])
-        return result
+        return record_gate_files(directory, result)
 
     def probe_synthetic(self, command=None):
         with mock.patch.object(self.mcp, "_c031_command", side_effect=command or self.shift_gate_result), mock.patch.object(
@@ -2439,9 +2588,9 @@ class ShiftProofTests(unittest.TestCase):
             self.assertIs(result.get("shifts_verified"), False)
             self.assertFalse(result["full_compiler_verified"])
             self.assertFalse(result["self_hosting_verified"])
-        self.assertEqual((metadata["current_frontend"], metadata["current_backend"]), ("C0.40", "C0.40"))
-        self.assertEqual(frontend["frontend_version"], "C0.40")
-        self.assertEqual(backend["backend_version"], "C0.40")
+        self.assertEqual((metadata["current_frontend"], metadata["current_backend"]), ("C0.41", "C0.41"))
+        self.assertEqual(frontend["frontend_version"], "C0.41")
+        self.assertEqual(backend["backend_version"], "C0.41")
         self.assertIn("NQAF/10", frontend["format"])
         self.assertIn("NQAF/10", backend["input_format"])
         for meaning in ("checked i64 shifts", "0..63", "C0R-010", "sign-extends", "left-to-right"):
@@ -2481,7 +2630,7 @@ class ShiftProofTests(unittest.TestCase):
         runner.chmod(0o755)
         commands = self.root / "gate-commands"
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
-                    "test_c0_compiler_profile.py", "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_component_generations.py"]
+                    "test_c0_compiler_profile.py", "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             env = {**os.environ, "ROOT_DIR": str(REPO_ROOT),
@@ -2500,7 +2649,8 @@ class ShiftProofTests(unittest.TestCase):
     def test_shift_gate_requires_marker_complete_suite_and_no_skips(self):
         self.shift_fixture()
         for failure, options in (("marker", {"marker": False}), ("suite", {"suite": False}),
-                                 ("truncated", {"suite_count": 17}), ("skip", {"skip": True})):
+                                 ("truncated", {"reported_methods": self.REVIEWED_METHODS[:-1]}),
+                                 ("skip", {"skip": True})):
             def command(*args, **kwargs):
                 return self.shift_gate_result(*args, **kwargs, **options)
             with self.subTest(failure=failure):
@@ -2549,7 +2699,8 @@ class ShiftProofTests(unittest.TestCase):
             suite.write_text("class ShiftTests:\n" + "".join(f"    def {name}(self): pass\n" for name in names))
             for claimed in (count, 18):
                 def command(*args, **kwargs):
-                    return self.shift_gate_result(*args, **kwargs, suite_count=claimed)
+                    reported = names if claimed == count else None
+                    return self.shift_gate_result(*args, **kwargs, reported_methods=reported)
                 with self.subTest(source_count=count, log_count=claimed):
                     result, validate = self.probe_synthetic(command)
                     self.assert_unverified(result)
@@ -2579,7 +2730,7 @@ class ShiftProofTests(unittest.TestCase):
 
     def rewrite_generation_inventory(self, receipt, selectors):
         source = self.root / "tests/bootstrap/test_c0_component_generations.py"
-        source.write_text("GENERATION_ORACLES = " + repr(tuple(selectors)) + "\n")
+        write_generation_fixture(source, selectors)
         self.before["tests/bootstrap/test_c0_component_generations.py"].update(self.mcp._c031_fingerprint(source))
         receipt["identities"][str(source.resolve())] = self.mcp._c031_fingerprint(source)
         for oracle in receipt["oracles"]:
@@ -2596,7 +2747,9 @@ class ShiftProofTests(unittest.TestCase):
         receipt = NativeProofTests.generation_fixture(self)
         # Consistent source, receipt selectors, commands and raw summary. Only
         # the reviewed named shift oracle is missing; hash checks are isolated.
-        self.rewrite_generation_inventory(receipt, self.OLD_SELECTORS)
+        self.assertEqual(self.mcp._c037_generation_oracles(), NeverProofTests.SELECTORS)
+        self.rewrite_generation_inventory(receipt, [s for s in NeverProofTests.SELECTORS
+                                                    if s != self.SHIFT_SELECTOR])
         with mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
             with self.assertRaisesRegex(ValueError, "oracle"):
                 self.mcp._c031_validate(self.receipt_path.parent.parent, self.before)
@@ -2604,11 +2757,13 @@ class ShiftProofTests(unittest.TestCase):
     def test_shift_generation_rejects_same_size_replacements_of_shift_and_old_oracles(self):
         import copy
         receipt = NativeProofTests.generation_fixture(self)
-        reviewed = [*self.OLD_SELECTORS, self.SHIFT_SELECTOR]
+        reviewed = NeverProofTests.SELECTORS
+        self.assertEqual(self.mcp._c037_generation_oracles(), reviewed)
         for removed in (self.SHIFT_SELECTOR, self.OLD_SELECTORS[4]):
             changed = copy.deepcopy(receipt)
-            selectors = [item for item in reviewed if item != removed]
-            selectors.append("test_c0_shifts.ShiftTests.test_all_bits_against_independent_integer_oracle")
+            selectors = list(reviewed)
+            selectors[selectors.index(removed)] = (
+                "test_c0_shifts.ShiftTests.test_all_bits_against_independent_integer_oracle")
             self.rewrite_generation_inventory(changed, selectors)
             with self.subTest(removed=removed), mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
                 with self.assertRaisesRegex(ValueError, "oracle"):
@@ -2830,56 +2985,6 @@ class NativeProofTests(unittest.TestCase):
         accepted = self.validate_synthetic(receipt)
         self.assertEqual((accepted["stages"], accepted["checks"]), (722, 275))
         self.assertEqual(len(accepted["native_machine_artifacts"]), 16)
-        stage = next(s for s in receipt["stages"] if s["label"] == "B-named-oracles")
-        stdin = pathlib.Path(stage["prefix"] + ".stdin")
-        # Actually ask Bash and CPython for the name the gate will record.
-        env_bin = self.mcp.ROOT / "oracle-bin"
-        env_bin.mkdir()
-        interpreter = env_bin / "python3"
-        interpreter.symlink_to(os.path.abspath(sys.executable))
-        (env_bin / "child").mkdir()
-        (self.root / "redirect").symlink_to(env_bin / "child")
-        with mock.patch.dict(os.environ, PATH="redirect/.."):
-            self.assertEqual(self.mcp._c031_gate_path(), str(env_bin))
-        split = self.root / ("two" + os.pathsep + "entries") / "child"
-        split.mkdir(parents=True)
-        (self.root / "unrepresentable").symlink_to(split)
-        with mock.patch.dict(os.environ, PATH="unrepresentable/.."):
-            with self.assertRaisesRegex(ValueError, "gate search path"):
-                self.mcp._c031_gate_path()
-        unreachable = self.root / "not-created" / ".." / "other-bin"
-        (self.root / "other-bin").mkdir()
-        (self.root / "other-bin" / "python3").symlink_to(os.path.abspath(sys.executable))
-        search = os.pathsep.join((str(unreachable), "oracle-bin/../oracle-bin", os.environ.get("PATH", "")))
-        with mock.patch.dict(os.environ, PATH=search):
-            observed = subprocess.check_output(
-                ["bash", "-c", 'python3 -B -W error::ResourceWarning -c "import sys; print(sys.executable)"'],
-                cwd=self.root, env=dict(os.environ, PATH=self.mcp._c031_gate_path()),
-                text=True, timeout=15).strip()
-            self.assertEqual(observed, str(interpreter))
-            changed = copy.deepcopy(receipt)
-            for item in changed["stages"]:
-                if item["label"].endswith("-named-oracles"):
-                    item["binary"] = item["command"][0] = observed
-            self.validate_synthetic(changed)
-        for variant in ("no-binary", "different-program", "changed-b", "changed-c", "changed-all", "input"):
-            changed = copy.deepcopy(receipt)
-            named = next(s for s in changed["stages"] if s["label"] == stage["label"])
-            if variant == "no-binary":
-                del named["binary"]
-            elif variant == "different-program":
-                named["command"][0] = "/other/interpreter"
-            elif variant.startswith("changed-"):
-                for item in changed["stages"]:
-                    if item["label"].endswith("-named-oracles"):
-                        if variant in ("changed-all", "changed-" + item["label"][0].lower()):
-                            item["binary"] = item["command"][0] = "/bin/false"
-            else:
-                stdin.write_bytes(b"ignored")
-                named["input"] = self.mcp._c031_fingerprint(stdin)
-            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, "oracle (command|stdin)"):
-                self.validate_synthetic(changed)
-            stdin.write_bytes(b"")
         for failure in ("check", "artifact", "selector", "return-selector", "unary-selector", "bitwise-selector", "short-circuit-selector", "identity", "duplicate-stage", "missing-stage", "trace",
                         "oracle-binary", "oracle-infrastructure", "oracle-cleanup", "oracle-order", "oracle-before-corpus",
                         "workspace-missing", "workspace-shared", "workspace-alias", "workspace-relative",
@@ -3003,7 +3108,7 @@ class NativeProofTests(unittest.TestCase):
         gate = NolQuMcpCoreTests.c031_gate_result.__get__(self)
         def validate(directory, before):
             work, receipt = self.machine_fixture(directory)
-            return {"native_machine_artifacts": self.mcp._c031_native_evidence(receipt, work)}
+            return gate_fixture_proof(self.mcp, directory, work, receipt)
         with mock.patch.object(self.mcp, "_c031_command", side_effect=gate) as command, mock.patch.object(
                 self.mcp, "_c031_validate", side_effect=validate), self.mcp._c031_scope():
             first = self.mcp._c031_proof()
@@ -3033,7 +3138,7 @@ class NativeProofTests(unittest.TestCase):
             # Complete synthetic archival data prevents an unrelated missing-key
             # failure from making these command-boundary negative controls pass.
             work, receipt = self.machine_fixture(directory)
-            return {"native_machine_artifacts": self.mcp._c031_native_evidence(receipt, work)}
+            return gate_fixture_proof(self.mcp, directory, work, receipt)
         with mock.patch.object(self.mcp, "_c031_command", side_effect=gate), mock.patch.object(
                 self.mcp, "_c031_validate", side_effect=unit_validate):
             self.assertTrue(self.mcp.run_c0_backend_probe()["ok"])
@@ -3054,15 +3159,15 @@ class NativeProofTests(unittest.TestCase):
                     elif failure == "unary-suite":
                         (directory / "stderr").write_text(result["stderr"].replace("Ran 11 tests", "Ran 10 tests"))
                     elif failure == "suite":
-                        (directory / "stderr").write_bytes(b"\nRan 22 tests in 1.0s\n\nOK\n")
+                        (directory / "stderr").write_bytes(b"\nRan 22 tests in 1.000s\n\nOK\n")
                     elif failure == "skip":
-                        (directory / "stderr").write_bytes(b"\nRan 23 tests in 1.0s\n\nOK (skipped=1)\n")
+                        (directory / "stderr").write_bytes(b"\nRan 23 tests in 1.000s\n\nOK (skipped=1)\n")
                     elif failure == "timeout":
                         result.update(ok=False, timed_out=True, exit_code=None)
                 if failure == "capacity-suite" and pathlib.Path(argv[-1]).stem == "c0_capacity":
                     # The real suite has 29 methods. Reject the old truncated count.
                     (directory / "stderr").write_text(result["stderr"].replace("Ran 29 tests", "Ran 28 tests"))
-                return result
+                return record_gate_files(directory, result)
             with self.subTest(failure=failure), mock.patch.object(self.mcp, "_c031_command", side_effect=command), mock.patch.object(
                     self.mcp, "_c031_validate", side_effect=ValueError("synthetic invalid receipt") if failure == "validation" else unit_validate):
                 result = self.mcp.run_c0_backend_probe()
@@ -3209,7 +3314,7 @@ class RemainderProofTests(unittest.TestCase):
     REVIEWED_SELECTORS = (*OLD_SELECTORS[:5], REMAINDER_SELECTOR, *OLD_SELECTORS[5:])
     STATIC_SELECTOR = "test_c0_static_bytes.StaticBytesTests.test_generation_static_bytes_contract"
     CURRENT_SELECTORS = (*REVIEWED_SELECTORS[:6], STATIC_SELECTOR,
-                         *C040_GENERATION_SELECTORS, *REVIEWED_SELECTORS[6:])
+                         *C041_GENERATION_ADDITIONS, *REVIEWED_SELECTORS[6:])
 
     setUp = NolQuMcpCoreTests.setUp
     tearDown = NolQuMcpCoreTests.tearDown
@@ -3223,8 +3328,8 @@ class RemainderProofTests(unittest.TestCase):
         (self.root / "tests/bootstrap/test_c0_remainder.py").write_text(
             "class RemainderTests:\n" + "".join(
                 f"    def {name}(self): pass\n" for name in self.REVIEWED_METHODS))
-        (self.root / "tests/bootstrap/test_c0_component_generations.py").write_text(
-            "GENERATION_ORACLES = " + repr(self.CURRENT_SELECTORS) + "\n")
+        generation = self.root / "tests/bootstrap/test_c0_component_generations.py"
+        write_generation_fixture(generation, self.CURRENT_SELECTORS)
         # Our independently specified synthetic source differs from the real
         # generation suite. Rebind only this fixture's outer digest; leave all
         # method/selector/receipt validators real. No production file changes.
@@ -3254,17 +3359,17 @@ class RemainderProofTests(unittest.TestCase):
             result["stdout"] = "PASS c0-shifts\n"
             if marker:
                 result["stdout"] += "PASS c0-remainder\n"
-            result["stdout"] += "PASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-capacity\nPASS c0-component-generations\n"
-            counts = [18, 29, 20, 18] + ([suite_count] if suite else []) + [17, 17]
-            summaries = [f"\nRan {count} tests in 1.0s\n\nOK\n" for count in counts]
+            result["stdout"] += "PASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-capacity\nPASS c0-component-generations\n"
+            block = unittest_transcript(fixture_selectors("remainder"))
+            changed = block.replace("Ran 14 tests", f"Ran {suite_count} tests") if suite else ""
             if truncate and suite:
-                summaries[4] = f"\nRan {suite_count} tests in 1.0s\n\nO"
-            result["stderr"] = "".join(summaries) + "".join(never_suite_transcripts()) + "\nRan 6 tests in 1.0s\n\nOK\n"
+                changed = changed[:-2]
+            result["stderr"] = result["stderr"].replace(block, changed)
             if skip:
                 result["stderr"] += "test_hidden (test_c0_remainder.RemainderTests.test_hidden) ... skipped 'synthetic'\n"
             for name in ("stdout", "stderr"):
                 (directory / name).write_text(result[name])
-        return result
+        return record_gate_files(directory, result)
 
     def remainder_probe(self, command=None):
         with mock.patch.object(self.mcp, "_c031_command", side_effect=command or self.remainder_gate_result), \
@@ -3298,9 +3403,9 @@ class RemainderProofTests(unittest.TestCase):
                 self.assertFalse(result["full_compiler_verified"])
                 self.assertFalse(result["self_hosting_verified"])
         for name, actual, want in (
-                ("component-status", (metadata["current_frontend"], metadata["current_backend"]), ("C0.40", "C0.40")),
-                ("frontend-version", frontend["frontend_version"], "C0.40"),
-                ("backend-version", backend["backend_version"], "C0.40")):
+                ("component-status", (metadata["current_frontend"], metadata["current_backend"]), ("C0.41", "C0.41")),
+                ("frontend-version", frontend["frontend_version"], "C0.41"),
+                ("backend-version", backend["backend_version"], "C0.41")):
             with self.subTest(contract=name):
                 self.assertEqual(actual, want)
         with self.subTest(contract="wire-reporting"):
@@ -3396,12 +3501,12 @@ class RemainderProofTests(unittest.TestCase):
             suite.write_text(original)
 
         generation = self.root / "tests/bootstrap/test_c0_component_generations.py"
-        with self.subTest(contract="complete-50-ordered-selectors"):
+        with self.subTest(contract="complete-51-ordered-selectors"):
             actual = self.mcp._c037_generation_oracles()
             self.assertEqual(actual, self.CURRENT_SELECTORS)
-            self.assertEqual(len(actual), 50)
+            self.assertEqual(len(actual), 51)
             self.assertEqual(actual[5], self.REMAINDER_SELECTOR)
-            additions = (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, *C040_GENERATION_SELECTORS)
+            additions = (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, *C041_GENERATION_ADDITIONS)
             self.assertEqual(tuple(x for x in actual if x not in additions), self.OLD_SELECTORS)
         wrong_order = list(self.CURRENT_SELECTORS)
         wrong_order[4], wrong_order[5] = wrong_order[5], wrong_order[4]
@@ -3466,7 +3571,7 @@ class RemainderProofTests(unittest.TestCase):
         commands = self.root / "remainder-gate-commands"
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
                     "test_c0_compiler_profile.py", "test_c0_shifts.py",
-                    "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_component_generations.py"]
+                    "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             environment = {**os.environ, "ROOT_DIR": str(REPO_ROOT),
@@ -3549,7 +3654,7 @@ class StaticBytesProofTests(unittest.TestCase):
             for field in ("static_bytes_verified", "core_value_types_verified",
                           "full_compiler_verified", "self_hosting_verified"):
                 self.assertIs(result.get(field), False, field)
-        self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.40", "C0.40"))
+        self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.41", "C0.41"))
         self.assertIn("NQAF/12", front["format"])
         self.assertIn("NQAF/12", back["input_format"])
 
@@ -3562,18 +3667,18 @@ class StaticBytesProofTests(unittest.TestCase):
                     if variant == "marker":
                         result["stdout"] = result["stdout"].replace("PASS c0-static-bytes\n", "")
                     if variant in ("missing-front", "missing-back", "short-front", "short-back", "truncated"):
-                        summaries = list(re.finditer(r"\nRan [0-9]+ tests in 1\.0s\n\nOK\n", result["stderr"]))
+                        summaries = list(re.finditer(r"\nRan [0-9]+ tests in 1\.000s\n\nOK\n", result["stderr"]))
                         index = 5 if variant in ("missing-front", "short-front") else 6
                         start, end = summaries[index].span()
-                        replacement = "" if variant.startswith("missing") else "\nRan 16 tests in 1.0s\n\nOK\n"
+                        replacement = "" if variant.startswith("missing") else "\nRan 16 tests in 1.000s\n\nOK\n"
                         if variant == "truncated":
-                            replacement = "\nRan 17 tests in 1.0s\n\nO"
+                            replacement = "\nRan 17 tests in 1.000s\n\nO"
                         result["stderr"] = result["stderr"][:start] + replacement + result["stderr"][end:]
                     if variant == "skip":
                         result["stderr"] += "test_hidden ... skipped 'synthetic'\n"
                     for name in ("stdout", "stderr"):
                         (directory / name).write_text(result[name])
-                return result
+                return record_gate_files(directory, result)
             with mock.patch.object(self.mcp, "_c031_command", side_effect=command), mock.patch.object(
                     self.mcp, "_c031_validate", side_effect=lambda d, before:
                     ShortCircuitProofTests.short_circuit_unit_validation(self, d, before)) as validation:
@@ -3627,10 +3732,10 @@ class StaticBytesProofTests(unittest.TestCase):
     def test_generation_requires_new_named_static_oracle_and_all_old_ones(self):
         NolQuMcpCoreTests.c031_probe_fixture(self)
         consumer = self.mcp._c037_generation_oracles
-        current = (*self.SELECTORS[:7], *C040_GENERATION_SELECTORS, *self.SELECTORS[7:])
+        current = (*self.SELECTORS[:7], *C041_GENERATION_ADDITIONS, *self.SELECTORS[7:])
         self.assertEqual(consumer(), current)
-        self.assertEqual(len(current), 50)
-        self.assertEqual(tuple(s for s in current if s not in C040_GENERATION_SELECTORS), self.SELECTORS)
+        self.assertEqual(len(current), 51)
+        self.assertEqual(tuple(s for s in current if s not in C041_GENERATION_ADDITIONS), self.SELECTORS)
         file = self.root / "tests/bootstrap/test_c0_component_generations.py"
         original = file.read_text()
         replacement = list(current)
@@ -3661,7 +3766,7 @@ class StaticBytesProofTests(unittest.TestCase):
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
                     "test_c0_compiler_profile.py", "test_c0_shifts.py",
                     "test_c0_remainder.py", "test_c0_static_bytes_frontend.py",
-                    "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_component_generations.py"]
+                    "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             env = dict(os.environ, ROOT_DIR=str(REPO_ROOT),
@@ -3685,8 +3790,8 @@ class NeverProofTests(unittest.TestCase):
     c031_probe_fixture = NolQuMcpCoreTests.c031_probe_fixture
     machine_fixture = NativeProofTests.machine_fixture
     OLD_SELECTORS = StaticBytesProofTests.SELECTORS
-    SELECTORS = (*OLD_SELECTORS[:7], *C040_GENERATION_SELECTORS, *OLD_SELECTORS[7:])
-    FLAGS = ("never_verified", "logical_bang_verified")
+    SELECTORS = (*OLD_SELECTORS[:7], *C041_GENERATION_ADDITIONS, *OLD_SELECTORS[7:])
+    FLAGS = ("never_verified", "logical_bang_verified", "typed_signatures_verified")
     FRONTEND_METHODS = (
         "test_bang_and_never_signature_wire",
         "test_prefix_precedence_and_right_associative_chains",
@@ -3741,20 +3846,32 @@ class NeverProofTests(unittest.TestCase):
     def never_gate_result(self, argv, directory, timeout, env=None):
         result = NolQuMcpCoreTests.c031_gate_result(self, argv, directory, timeout, env)
         if pathlib.Path(argv[-1]).stem == "c0_capacity" and "PASS c0-never-bang\n" not in result["stdout"]:
-            result["stdout"] = result["stdout"].replace("PASS c0-capacity\n", "PASS c0-never-bang\nPASS c0-capacity\n")
-            final = "\nRan 6 tests in 1.0s\n\nOK\n"
+            result["stdout"] = result["stdout"].replace("PASS c0-capacity\n", "PASS c0-never-bang\nPASS c0-signatures\nPASS c0-capacity\n")
+            final = "\nRan 6 tests in 1.000s\n\nOK\n"
             result["stderr"] = result["stderr"].removesuffix(final) + "".join(self.never_transcripts()) + final
             for name in ("stdout", "stderr"):
                 (directory / name).write_text(result[name])
-        return result
+        return record_gate_files(directory, result)
 
     def probe(self, variant=None):
         def command(argv, directory, timeout, env=None):
             result = self.never_gate_result(argv, directory, timeout, env)
+            if variant in ("c0_frontend", "c0_backend") and pathlib.Path(argv[-1]).stem == variant:
+                result["stderr"] += signature_transcript().splitlines(True)[0]
+                (directory / "stderr").write_text(result["stderr"])
+                record_gate_files(directory, result)
             if pathlib.Path(argv[-1]).stem == "c0_capacity":
                 front, back = self.never_transcripts()
                 if variant == "marker":
                     result["stdout"] = result["stdout"].replace("PASS c0-never-bang\n", "")
+                elif variant == "signature-marker":
+                    result["stdout"] = result["stdout"].replace("PASS c0-signatures\n", "")
+                elif variant == "signature-missing":
+                    result["stderr"] = result["stderr"].replace(signature_transcript(), "")
+                elif variant == "signature-summary-only":
+                    result["stderr"] = result["stderr"].replace(signature_transcript(), "\nRan 14 tests in 1.000s\n\nOK\n")
+                elif variant == "signature-replacement":
+                    result["stderr"] = result["stderr"].replace(SIGNATURE_METHODS[0], "test_unreviewed")
                 elif variant == "fakePASS":
                     result["stderr"] = result["stderr"].replace(front + back, "")
                 elif variant in ("missing-front", "missing-back"):
@@ -3769,8 +3886,36 @@ class NeverProofTests(unittest.TestCase):
                     result["stderr"] = result["stderr"].replace("... ok", "... FAIL", 1)
                 elif variant == "malformed-metadata":
                     result.update(ok="true", exit_code=False, timed_out=0)
+                elif variant == "trailing-signature":
+                    result["stderr"] += signature_transcript().splitlines(True)[0].replace("... ok", "... FAIL")
+                elif variant == "extra-signature":
+                    result["stderr"] += signature_transcript().splitlines(True)[0]
+                elif variant == "extra-failed-suite":
+                    result["stderr"] += "\nRan 1 test in 1.000s\n\nFAILED (failures=1)\n"
+                elif variant == "summary-on-stdout":
+                    result["stdout"] += "\nRan 1 test in 1.000s\n\nFAILED (failures=1)\n"
+                elif variant == "failure-on-stdout":
+                    result["stdout"] += "FAIL c0-signatures\n"
+                elif variant == "result-on-stdout":
+                    result["stdout"] += signature_transcript().splitlines(True)[0]
+                elif variant == "substitute-shift":
+                    result["stderr"] = result["stderr"].replace("ShiftTests.", "OtherTests.", 1)
+                elif variant == "no-generation-rows":
+                    block = unittest_transcript(fixture_selectors("component_generations"))
+                    result["stderr"] = result["stderr"].replace(block, "\nRan 6 tests in 1.000s\n\nOK\n")
+                elif variant == "wrong-command":
+                    result["command"] = ["bash", "other.sh"]
                 for name in ("stdout", "stderr"):
                     (directory / name).write_text(result[name])
+                record_gate_files(directory, result)
+                if variant == "no-stdout-hash":
+                    del result["stdout_file"]
+                elif variant == "false-stderr-size":
+                    result["stderr_file"]["bytes"] = True
+                elif variant == "bad-hash":
+                    result["stderr_file"]["sha256"] = "0" * 64
+                elif variant == "wrong-stream-path":
+                    result["stdout_file"]["path"] = str(directory / "stderr")
             return result
         with mock.patch.object(self.mcp, "_c031_command", side_effect=command), mock.patch.object(
                 self.mcp, "_c031_validate", side_effect=lambda d, before:
@@ -3791,10 +3936,10 @@ class NeverProofTests(unittest.TestCase):
         for result in (status, front, back):
             for field in (*self.FLAGS, "full_compiler_verified", "self_hosting_verified"):
                 self.assertIs(result.get(field), False, field)
-        self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.40", "C0.40"))
-        self.assertEqual(front["frontend_version"], "C0.40")
-        self.assertEqual(back["backend_version"], "C0.40")
-        for version in range(1, 14):
+        self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.41", "C0.41"))
+        self.assertEqual(front["frontend_version"], "C0.41")
+        self.assertEqual(back["backend_version"], "C0.41")
+        for version in range(1, 15):
             self.assertRegex(front["format"], rf"NQAF/{version}(?![0-9])")
             self.assertRegex(back["input_format"], rf"NQAF/{version}(?![0-9])")
         shutil.copytree(REPO_ROOT / "bootstrap", self.root / "bootstrap", dirs_exist_ok=True)
@@ -3803,7 +3948,10 @@ class NeverProofTests(unittest.TestCase):
     def test_never_gate_rejects_fakePASS_partialresults_and_malformed_metadata(self):
         self.c031_probe_fixture()
         for variant in ("marker", "fakePASS", "missing-front", "missing-back", "partialresults",
-                        "same-size-replacement", "duplicate", "failed-method", "malformed-metadata"):
+                        "signature-marker", "signature-missing", "signature-summary-only", "signature-replacement",
+                        "same-size-replacement", "duplicate", "failed-method", "malformed-metadata",
+                        "trailing-signature", "extra-signature", "extra-failed-suite", "no-stdout-hash",
+                        "false-stderr-size", "bad-hash", "wrong-stream-path"):
             with self.subTest(variant=variant):
                 rejected, validation = self.probe(variant)
                 self.assertFalse(rejected["ok"], rejected)
@@ -3821,6 +3969,520 @@ class NeverProofTests(unittest.TestCase):
             self.assertIs(result.get(field), True, field)
         self.assertFalse(result["full_compiler_verified"])
         self.assertFalse(result["self_hosting_verified"])
+
+    def test_all_gate_streams_and_commands_must_agree(self):
+        self.c031_probe_fixture()
+        for variant in ("c0_frontend", "c0_backend", "summary-on-stdout",
+                        "failure-on-stdout", "result-on-stdout", "substitute-shift",
+                        "no-generation-rows", "wrong-command"):
+            with self.subTest(variant=variant):
+                rejected, validation = self.probe(variant)
+                self.assertFalse(rejected["ok"])
+                self.assertTrue(all(rejected[flag] is False for flag in self.FLAGS))
+                validation.assert_not_called()
+
+    def test_cached_generation_receipt_must_match(self):
+        self.c031_probe_fixture()
+        for operation in ("delete", "edit"):
+            with self.subTest(operation=operation), self.mcp._c031_scope():
+                accepted, _ = self.probe()
+                self.assertTrue(accepted["ok"], accepted.get("blocker"))
+                path = pathlib.Path(accepted["evidence"]["evidence_directory"]) / "generation-receipt.json"
+                if operation == "delete":
+                    path.unlink()
+                else:
+                    path.write_bytes(b"{}")
+                result = self.mcp.run_c0_backend_probe()
+                self.assertFalse(result["ok"])
+                self.assertTrue(all(result[flag] is False for flag in self.FLAGS))
+
+    def test_reviewed_methods_reject_generators_but_allow_local_iterators(self):
+        self.c031_probe_fixture()
+        suite = self.root / "tests/bootstrap/test_c0_shifts.py"
+        methods = self.mcp._c037_shift_methods()
+        oracle = "test_generation_shift_contract"
+        self.assertIn(oracle, methods)
+        prefix = ("raise AssertionError('inventory must not import the test file')\n"
+                  + "class ShiftTests:\n"
+                  + "".join(f"    def {m}(self): pass\n" for m in methods if m != oracle)
+                  + f"    def {oracle}(self):\n")
+        for body in ("        self.fail()\n        yield None\n",
+                     "        yield from ()\n",
+                     "        if False:\n            yield 1\n"):
+            with self.subTest(body=body):
+                suite.write_text(prefix + body)
+                with self.assertRaisesRegex(ValueError, "synchronous"):
+                    self.mcp._c037_shift_methods()
+        suite.write_text(prefix + "        def values():\n            yield 7\n"
+                         + "        self.assertEqual(next(values()), 7)\n")
+        self.assertEqual(self.mcp._c037_shift_methods(), methods)
+
+        if sys.version_info >= (3, 12):
+            generic = prefix.replace(oracle + "(self)", oracle + "[T](self)")
+            suite.write_text(generic + "        def values():\n            yield 7\n")
+            self.assertEqual(self.mcp._c037_shift_methods(), methods)
+            suite.write_text(generic + "        yield 7\n")
+            with self.assertRaisesRegex(ValueError, "synchronous"):
+                self.mcp._c037_shift_methods()
+
+    def test_named_oracles_reject_generators_outside_verbose_suites(self):
+        self.c031_probe_fixture()
+        self.assertEqual(self.mcp._c037_generation_oracles(), self.SELECTORS)
+        quiet = {"test_c0_return_flow", "test_c0_unary_negation", "test_c0_bitwise",
+                 "test_c0_backend", "test_c0_runtime_io"}
+        selectors = [s for s in self.SELECTORS if s.split(".")[0] in quiet]
+        self.assertEqual(len(selectors), 8)
+        for selector in selectors:
+            module, cls, method = selector.split(".")
+            path = self.root / "tests/bootstrap" / (module + ".py")
+            original = path.read_text()
+            signature = f"    def {method}(self):\n"
+            self.assertEqual(original.count(signature), 1)
+            with self.subTest(selector=selector):
+                try:
+                    path.write_text(original.replace(signature, signature + "        yield from ()\n"))
+                    with self.assertRaisesRegex(ValueError, "synchronous"):
+                        self.mcp._c037_generation_oracles()
+                finally:
+                    path.write_text(original)
+
+    def test_method_inventory_checks_only_effective_class_bindings(self):
+        self.c031_probe_fixture()
+        suite = self.root / "tests/bootstrap/test_c0_return_flow.py"
+        oracle = "test_generation_return_flow_contract"
+        prefix = ("class ReturnFlowTests:\n"
+                  f"    def {oracle}(self):\n"
+                  f"        def {oracle}():\n"
+                  "            yield 1\n"
+                  f"        self.assertEqual(next({oracle}()), 1)\n")
+        for body in ("    test_data = (1, 2)\n", "    test_extra = None\n",
+                     "ReturnFlowTests.test_data = (1, 2)\n",
+                     "values = [ReturnFlowTests for ReturnFlowTests in []]\n",
+                     "def helper(ReturnFlowTests=None):\n    ReturnFlowTests = None\n",
+                     "class Helper:\n    ReturnFlowTests = None\n",
+                     "f = lambda: (ReturnFlowTests := None)\n",
+                     f"    class Local:\n        def {oracle}(self): yield 0\n",
+                     f"    def ordinary(self):\n        {oracle} = 1\n"):
+            with self.subTest(allowed=body):
+                suite.write_text(prefix + body)
+                self.assertEqual(self.mcp._c037_generation_oracles(), self.SELECTORS)
+        for body in (f"        def {oracle}(self): yield 1\n",
+                     f"        {oracle} = lambda self: None\n",
+                     f"        del {oracle}\n",
+                     f"        for {oracle} in ():\n            pass\n"):
+            with self.subTest(rebound=body):
+                suite.write_text(prefix + "    if active:\n" + body)
+                with self.assertRaisesRegex(ValueError, "test method"):
+                    self.mcp._c037_generation_oracles()
+        suite.write_text(prefix.replace("            yield 1", "            nonlocal __class__\n"
+                                                              "            yield 1"))
+        self.assertEqual(self.mcp._c037_generation_oracles(), self.SELECTORS)
+
+        for body in (f"class ReturnFlowTests(ReturnFlowTests):\n        def {oracle}(self): pass",
+                     "ReturnFlowTests = Replacement", "del ReturnFlowTests",
+                     "from other import *", "from other import ReturnFlowTests",
+                     "[(ReturnFlowTests := cls) for cls in [Replacement]]",
+                     "def helper(x=(ReturnFlowTests := Replacement)): pass",
+                     "f = lambda x=(ReturnFlowTests := Replacement): x",
+                     "class Helper((ReturnFlowTests := Replacement)): pass",
+                     f"class Helper:\n        ReturnFlowTests.{oracle} = replacement",
+                     f"class Helper:\n        class Nested:\n            del ReturnFlowTests.{oracle}",
+                     f"[0 for ReturnFlowTests.{oracle} in replacements]",
+                     f"ReturnFlowTests.{oracle} = replacement", f"del ReturnFlowTests.{oracle}"):
+            with self.subTest(module_binding=body):
+                suite.write_text(prefix + "\nif active:\n    " + body + "\n")
+                with self.assertRaisesRegex(ValueError, "test class|test method"):
+                    self.mcp._c037_generation_oracles()
+        suite.write_text("@replace\n" + prefix)
+        with self.assertRaisesRegex(ValueError, "test class"):
+            self.mcp._c037_generation_oracles()
+
+        shift = self.root / "tests/bootstrap/test_c0_shifts.py"
+        reviewed = self.mcp._c037_shift_methods()
+        shift.write_text("class ShiftTests:\n    test_config.verbose = True\n"
+                         + "".join(f"    def {name}(self): pass\n" for name in reviewed))
+        self.assertEqual(self.mcp._c037_shift_methods(), reviewed)
+
+    def test_class_and_iteration_names_in_all_inventory_modes(self):
+        suite = self.root / "tests/bootstrap/test_c0_return_flow.py"
+        suite.parent.mkdir(parents=True)
+        # A method declared global compiles into the module, even if the
+        # actual class then inherits another test of the same name.
+        base = "class B:\n    def test_a(self): pass\n"
+        target = "class C(B):\n    def test_a(self): self.fail()\n"
+        for named, expected in ((False, 1), (False, ("test_a",)), (True, ("test_a",))):
+            inventory = (("part", suite.name, "C", expected),)
+            for trailer in ("class Helper:\n    global C\n    other = C\n",
+                            "class Helper:\n    class C: pass\n    C.test_a = None\n",
+                            "class Helper:\n    C = Other\n    C.test_a = None\n",
+                            "class Helper:\n    from example import Other as C\n    del C.test_a\n",
+                            "class Helper:\n    C: object = Other\n    C.test_a = None\n",
+                            "class Helper:\n    C, n = B, 0\n    C.test_a = None\n",
+                            "class Helper:\n    C, C.test_a = B, None\n",
+                            "class Helper:\n    C, name = B, C.__name__\n    C.test_a = None\n",
+                            "class Helper:\n    C = C.test_a = B\n",
+                            "class Helper:\n    cache = {}\n    cache[(C := B)] = 0\n    C.test_a = None\n",
+                            "class Helper:\n    C, C = C, B\n    C.test_a = None\n",
+                            "class Helper:\n    class C: pass\n    cache = {}\n"
+                            "    cache[(C := C)] = 0\n    C.test_a = None\n",
+                            "class Helper:\n    class C: pass\n    cache = {}\n"
+                            "    cache[(C := C)]: int\n    C.test_a = None\n",
+                            "class Helper:\n    class C: pass\n    for i in (0,):\n"
+                            "        def fun(): C = 0\n        C.test_a = None\n",
+                            "class Helper:\n    class C: pass\n    for i in (0,):\n"
+                            "        values = [C for C in (0,)]\n        C.test_a = None\n",
+                            "class Helper:\n    class C: pass\n    C = C\n    C.test_a = None\n",
+                            "class Helper:\n    n, (C, *_) = pair\n    C.test_a = None\n",
+                            "[[0 for C.test_a in [None]] for C in [B]]\n",
+                            "[0 for C in [B] if [1 for C.test_a in [None]]]\n",
+                            "C.test_a: object\n",
+                            "[0 for C in [Other] for C.test_a in [1]]\n",
+                            "[0 for (i, C) in pairs for C.test_a in values]\n"):
+                with self.subTest(allowed=trailer, named=named, expected=expected):
+                    suite.write_text(base + target + trailer)
+                    self.assertEqual(self.mcp._reviewed_core_methods(inventory, named_only=named),
+                                     {"part": ("test_a",)})
+            for edit in (target.replace("    def", "    global test_a\n    def"),
+                         target + "class Helper:\n    global C\n    C = B\n",
+                         target + "class Helper:\n    C = C\n    C.test_a = None\n",
+                         target + "class Helper:\n    C, C.test_a = C, None\n",
+                         target + "class Helper:\n    C, C = B, C\n    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    class C: pass\n    if flag:\n"
+                                  "        C.test_a = (C := [C for _ in (0,)][0]) and B.test_a\n",
+                         target + "class Helper:\n    class C: pass\n    if flag:\n"
+                                  "        C.test_a: object = (C := [C for _ in (0,)][0]) and B.test_a\n",
+                         target + "class Helper:\n    *rest, (C, x) = 0, (C, 1)\n    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    class C: pass\n    C, = [C for _ in (0,)]\n"
+                                  "    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    class C: pass\n    for i in range(2):\n"
+                                  "        C.test_a = B.test_a\n        if not i: del C\n",
+                         target + "class Helper:\n    class C: pass\n    if flag: C = [C for _ in (0,)][0]\n"
+                                  "    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    C.test_a, C = None, B\n",
+                         target + "class Helper:\n    cache = {}\n    cache[sum(C for C in (1, 2))] = 0\n"
+                                  "    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    cache = {}\n    cache[sum(C for C in (1, 2))]: int = 0\n"
+                                  "    C.test_a = B.test_a\n",
+                         target + "class Helper:\n    C: object\n    C.test_a = None\n",
+                         target + "class Helper:\n    if flag: C = Other\n    C.test_a = None\n",
+                         target + "class Helper:\n    class C: pass\n    [0 for C.test_a in values]\n",
+                         target + "class Helper:\n    C.test_a = None\n    class C: pass\n",
+                         target + "class Helper:\n    class C: pass\n    del C\n    C.test_a = None\n",
+                         target + "class Helper:\n    class C: pass\n    class D:\n        C.test_a = None\n",
+                         target + "[0 for C.test_a in values for C in [Other]]\n",
+                         target + "class Helper:\n    class C: pass\n    try: 1 / 0\n"
+                                  "    except ZeroDivisionError as C: pass\n    C.test_a = B.test_a\n",
+                         target + "a = {}\na[(C := B)]: int\n",
+                         target + "    a = {}\n    a[(test_a := B.test_a)]: int\n",
+                         target + "[0 for [0 for C.test_a in [B.test_a]][0] in [1]]\n",
+                         target + "[[0 for C.test_a in [None]] for item in [B]]\n",
+                         target + "C.test_a: object = None\n"):
+                with self.subTest(replaced=edit, named=named, expected=expected):
+                    suite.write_text(base + edit)
+                    with self.assertRaisesRegex(ValueError, "test class|test method"):
+                        self.mcp._reviewed_core_methods(inventory, named_only=named)
+
+    def test_named_oracle_command_matches_runner_and_empty_input(self):
+        import copy
+        receipt = NativeProofTests.generation_fixture(self)
+        NativeProofTests.validate_synthetic(self, receipt)
+        # Actually ask Bash and CPython for the name the gate will record.
+        env_bin = self.mcp.ROOT / "oracle-bin"
+        env_bin.mkdir()
+        interpreter = env_bin / "python3"
+        interpreter.symlink_to(os.path.abspath(sys.executable))
+        (env_bin / "child").mkdir()
+        (self.root / "redirect").symlink_to(env_bin / "child")
+        with mock.patch.dict(os.environ, PATH="redirect/.."):
+            self.assertEqual(self.mcp._c031_gate_path(), str(env_bin))
+        split = self.root / ("two" + os.pathsep + "entries") / "child"
+        split.mkdir(parents=True)
+        (self.root / "unrepresentable").symlink_to(split)
+        with mock.patch.dict(os.environ, PATH="unrepresentable/.."):
+            with self.assertRaisesRegex(ValueError, "gate search path"):
+                self.mcp._c031_gate_path()
+        unreachable = self.root / "not-created" / ".." / "other-bin"
+        (self.root / "other-bin").mkdir()
+        (self.root / "other-bin" / "python3").symlink_to(os.path.abspath(sys.executable))
+        search = os.pathsep.join((str(unreachable), "oracle-bin/../oracle-bin", os.environ.get("PATH", "")))
+        with mock.patch.dict(os.environ, PATH=search):
+            observed = subprocess.check_output(
+                ["bash", "-c", 'python3 -B -W error::ResourceWarning -c "import sys; print(sys.executable)"'],
+                cwd=self.root, env=dict(os.environ, PATH=self.mcp._c031_gate_path()),
+                text=True, timeout=15).strip()
+            self.assertEqual(observed, str(interpreter))
+            changed = copy.deepcopy(receipt)
+            for item in changed["stages"]:
+                if item["label"].endswith("-named-oracles"):
+                    item["binary"] = item["command"][0] = observed
+            NativeProofTests.validate_synthetic(self, changed)
+        for variant in ("no-binary", "different-program", "missing-program", "changed-b", "changed-c", "changed-all", "input"):
+            changed = copy.deepcopy(receipt)
+            named = {item["label"][0]: item for item in changed["stages"]
+                     if item["label"].endswith("-named-oracles")}
+            stage = named["B"]
+            stdin = pathlib.Path(stage["prefix"] + ".stdin")
+            self.assertEqual(stdin.read_bytes(), b"")
+            with self.subTest(variant=variant):
+                try:
+                    if variant == "no-binary":
+                        del stage["binary"]
+                    elif variant == "different-program":
+                        stage["command"][0] = "/wrong"
+                    elif variant == "missing-program":
+                        stage["binary"] = stage["command"][0] = ""
+                    elif variant.startswith("changed-"):
+                        for generation, item in named.items():
+                            if variant in ("changed-all", "changed-" + generation.lower()):
+                                item["binary"] = item["command"][0] = "/bin/false"
+                    else:
+                        stdin.write_bytes(b"ignored")
+                        stage["input"] = self.mcp._c031_fingerprint(stdin)
+                    with self.assertRaisesRegex(ValueError, "oracle (command|stdin)"):
+                        NativeProofTests.validate_synthetic(self, changed)
+                finally:
+                    stdin.write_bytes(b"")
+                    self.receipt_path.write_text(json.dumps(receipt))
+
+    def test_inventories_reject_extra_optional_parameters(self):
+        self.c031_probe_fixture()
+        for part, load in (("short_circuit", self.mcp._c036_short_circuit_methods),
+                           ("shifts", self.mcp._c037_shift_methods),
+                           ("remainder", self.mcp._c038_remainder_methods),
+                           ("static_bytes_frontend", self.mcp._c039_static_bytes_methods),
+                           ("static_bytes", self.mcp._c039_static_bytes_methods)):
+            path = self.root / f"tests/bootstrap/test_c0_{part}.py"
+            original = path.read_text()
+            with self.subTest(part=part):
+                load()
+                bad = re.sub(r"(def test_\w+\(self)\)", r"\1, profiles=())", original, count=1)
+                self.assertNotEqual(original, bad)
+                path.write_text(bad)
+                with self.assertRaises(ValueError):
+                    load()
+            path.write_text(original)
+
+    def test_gate_lifecycle_must_match_archived_bytes_and_values(self):
+        self.c031_probe_fixture()
+        for variant in ("missing", "changed", "false-exit", "wrong-cleanup", "new-key", "oversize"):
+            with self.subTest(variant=variant), self.mcp._c031_scope():
+                def command(argv, directory, timeout, env=None):
+                    r = self.never_gate_result(argv, directory, timeout, env)
+                    if directory.name == "c0_frontend":
+                        path = directory / "lifecycle.json"
+                        if variant == "missing":
+                            path.unlink()
+                        elif variant == "oversize":
+                            path.write_bytes(b" " * 4097)
+                            (directory / "supervisor.stderr").write_bytes(b"supervisor failed\n")
+                        elif variant == "changed":
+                            path.write_bytes(path.read_bytes() + b" ")
+                        else:
+                            values = {"false-exit": {"exit_code": False},
+                                      "wrong-cleanup": {"cleanup_complete": False},
+                                      "new-key": {"artifacts": ["unexpected"]}}
+                            path.write_text(json.dumps({**json.loads(path.read_text()), **values[variant]}))
+                            record_gate_files(directory, r)
+                    return r
+
+                with mock.patch.object(self.mcp, "_c031_command", side_effect=command) as launch:
+                    result = self.mcp._c031_proof()
+                self.assertFalse(result["ok"])
+                self.assertEqual(launch.call_count, 1)
+                self.assertTrue(result["temporary_removed"])
+                self.assertTrue(all(result[flag] is False for flag in self.FLAGS))
+                evidence = pathlib.Path(result["evidence_directory"])
+                self.assertTrue((evidence / "probe-receipt.json").is_file())
+                if variant == "oversize":
+                    self.assertEqual((evidence / "c0_frontend.supervisor.stderr").read_bytes(),
+                                     b"supervisor failed\n")
+                    self.assertFalse((evidence / "c0_frontend.lifecycle.json").exists())
+                    self.assertIn("c0_frontend.lifecycle.json", result["gate_archive_errors"])
+
+    def test_probe_budget_covers_pending_snapshot_and_last_gate(self):
+        self.c031_probe_fixture()
+        save = self.mcp._c031_save_probe
+        for phase in ("writing", "running"):
+            with self.subTest(phase=phase), self.mcp._c031_scope() as scope:
+                def save_probe(archive, proof, **options):
+                    digest = save(archive, proof, **options)
+                    if phase == "writing" and proof.get("pending_gate") == "c0_capacity":
+                        scope["deadline"] = 0
+                    return digest
+
+                def run(argv, directory, timeout, env):
+                    result = self.never_gate_result(argv, directory, timeout, env)
+                    if phase == "running" and directory.name == "c0_capacity":
+                        scope["deadline"] = 0
+                    return result
+
+                with mock.patch.object(self.mcp, "_c031_save_probe", side_effect=save_probe), \
+                        mock.patch.object(self.mcp, "_c031_command", side_effect=run) as launch:
+                    proof = self.mcp._c031_proof()
+                self.assertEqual(launch.call_count, 2 if phase == "writing" else 3)
+                self.assertFalse(proof["ok"])
+                self.assertTrue(proof["timed_out"])
+                self.assertTrue(proof["temporary_removed"])
+                self.assertTrue(all(proof[flag] is False for flag in self.FLAGS))
+                retained = pathlib.Path(proof["evidence_directory"])
+                self.assertEqual(json.loads((retained / "probe-receipt.json").read_bytes()), proof)
+                self.assertEqual((retained / "c0_capacity.stderr").exists(), phase == "running")
+
+        removed = self.mcp._c031_removed
+        with self.mcp._c031_scope() as scope:
+            def expire_after_cleanup(directory):
+                scope["deadline"] = 0
+                return removed(directory)
+
+            with mock.patch.object(self.mcp, "_c031_removed", side_effect=expire_after_cleanup):
+                result, validation = self.probe()
+            validation.assert_called_once()
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["timed_out"])
+            self.assertTrue(scope["proof"]["temporary_removed"])
+            self.assertTrue(all(scope["proof"][flag] is False for flag in self.FLAGS))
+
+        temporary = tempfile.NamedTemporaryFile
+        with self.mcp._c031_scope() as scope:
+            class StagedReceipt:
+                def __init__(stage, *args, **kwargs):
+                    stage.file = temporary(*args, **kwargs)
+                    stage.name = stage.file.name
+                    stage.write = stage.file.write
+
+                def __enter__(stage):
+                    return stage.file.__enter__()
+
+                def __exit__(stage, *args):
+                    stage.file.__exit__(*args)
+                    if json.loads(pathlib.Path(stage.name).read_bytes())["ok"]:
+                        scope["deadline"] = 0
+
+            committed = []
+            replace = os.replace
+
+            def observe_commit(source, destination):
+                if pathlib.Path(destination).name == "probe-receipt.json":
+                    committed.append(json.loads(pathlib.Path(source).read_bytes())["ok"])
+                replace(source, destination)
+
+            with mock.patch.object(self.mcp.tempfile, "NamedTemporaryFile", StagedReceipt), \
+                    mock.patch.object(self.mcp.os, "replace", side_effect=observe_commit):
+                result, validation = self.probe()
+            validation.assert_called_once()
+            self.assertTrue(committed)
+            self.assertTrue(all(ok is False for ok in committed))
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["timed_out"])
+            retained = pathlib.Path(scope["proof"]["evidence_directory"])
+            record = json.loads((retained / "probe-receipt.json").read_bytes())
+            self.assertFalse(record["ok"])
+            self.assertTrue(record["timed_out"])
+            self.assertNotIn("probe_sha256", scope)
+            self.assertFalse(list(retained.glob("tmp*")))
+
+    def test_interruption_cannot_publish_a_passing_probe(self):
+        self.c031_probe_fixture()
+        seen = []
+
+        def stop_in_gate(argv, directory, timeout, env):
+            archive = self.root / ".nolqu-mcp/evidence" / directory.parent.name
+            pending = json.loads((archive / "probe-receipt.json").read_bytes())
+            self.assertFalse(pending["ok"])
+            self.assertFalse(pending["temporary_removed"])
+            self.assertEqual(pending["pending_gate"], directory.name)
+            self.assertEqual(len(pending["gates"]), len(seen))
+            self.assertTrue(all(pending[flag] is False for flag in self.FLAGS))
+            seen.append(directory.name)
+            if directory.name == "c0_capacity":
+                directory.mkdir()
+                (directory / "supervisor.stderr").write_bytes(b"stopped\n")
+                (directory / "stdout").write_bytes(b"partial")
+                raise KeyboardInterrupt()
+            return self.never_gate_result(argv, directory, timeout, env)
+
+        with self.mcp._c031_scope() as scope:
+            with mock.patch.object(self.mcp, "_c031_command", side_effect=stop_in_gate):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.mcp._c031_proof()
+            self.assertEqual(seen, ["c0_frontend", "c0_backend", "c0_capacity"])
+            self.assertFalse(scope["proof"]["ok"])
+            path = pathlib.Path(scope["proof"]["evidence_directory"]) / "probe-receipt.json"
+            failed = json.loads(path.read_bytes())
+            self.assertFalse(failed["ok"])
+            self.assertEqual(failed["pending_gate"], "c0_capacity")
+            self.assertEqual(len(failed["gates"]), 2)
+            self.assertEqual((path.parent / "c0_capacity.supervisor.stderr").read_bytes(), b"stopped\n")
+            self.assertEqual((path.parent / "c0_capacity.stdout").read_bytes(), b"partial")
+
+        replace = os.replace
+
+        for published in (False, True):
+            with self.subTest(published=published), self.mcp._c031_scope() as scope:
+                def interrupt_publication(source, destination):
+                    final = (pathlib.Path(destination).name == "probe-receipt.json"
+                             and json.loads(pathlib.Path(source).read_bytes())["ok"])
+                    if not final or published:
+                        replace(source, destination)
+                    if final:
+                        raise KeyboardInterrupt()
+
+                with mock.patch.object(self.mcp.os, "replace", side_effect=interrupt_publication):
+                    with self.assertRaises(KeyboardInterrupt):
+                        self.probe()
+                self.assertFalse(scope["proof"]["ok"])
+                directory = pathlib.Path(scope["proof"]["evidence_directory"])
+                committed = json.loads((directory / "probe-receipt.json").read_bytes())
+                self.assertIs(committed["ok"], published)
+                self.assertIs(committed["temporary_removed"], published)
+                self.assertNotIn("pending_gate", committed)
+                self.assertFalse(list(directory.glob("tmp*")))
+
+    def test_aggregate_proof_stays_unverified_until_temporary_cleanup(self):
+        self.c031_probe_fixture()
+        temporary = tempfile.TemporaryDirectory
+        observed = []
+
+        class ObservedDirectory(temporary):
+            def __exit__(directory, *args):
+                path = pathlib.Path(directory.name)
+                try:
+                    if path.name.startswith("c031-"):
+                        archive = self.root / ".nolqu-mcp/evidence" / path.name
+                        observed.append(json.loads((archive / "probe-receipt.json").read_bytes()))
+                finally:
+                    super().__exit__(*args)
+
+        with mock.patch.object(self.mcp.tempfile, "TemporaryDirectory", ObservedDirectory):
+            result, _ = self.probe()
+        self.assertTrue(result["ok"], result.get("blocker"))
+        self.assertEqual(len(observed), 1)
+        pending = observed[0]
+        self.assertIs(pending["ok"], False)
+        self.assertIs(pending["temporary_removed"], False)
+        self.assertTrue(all(pending[flag] is False for flag in self.FLAGS))
+        record = pathlib.Path(result["evidence"]["evidence_directory"]) / "probe-receipt.json"
+        final = json.loads(record.read_bytes())
+        self.assertIs(final["ok"], True)
+        self.assertIs(final["temporary_removed"], True)
+        self.assertFalse(self.mcp._c031_removed(self.root))
+        with mock.patch.object(pathlib.Path, "lstat", side_effect=PermissionError()):
+            self.assertFalse(self.mcp._c031_removed(self.root))
+
+    def test_gate_archive_bytes_are_rechecked_before_reusing_proof(self):
+        self.c031_probe_fixture()
+        for name in ("c0_capacity.stderr", "c0_frontend.stdout", "c0_backend.lifecycle.json",
+                     "c0_frontend.supervisor.stderr", "probe-receipt.json"):
+            with self.subTest(name=name), self.mcp._c031_scope():
+                accepted, _ = self.probe()
+                self.assertTrue(accepted["ok"], accepted.get("blocker"))
+                path = pathlib.Path(accepted["evidence"]["evidence_directory"]) / name
+                path.write_bytes(path.read_bytes() + b"late output\n")
+                rejected = self.mcp.run_c0_backend_probe()
+                self.assertFalse(rejected["ok"])
+                self.assertIn("stream", rejected["blocker"])
+                for flag in self.FLAGS:
+                    self.assertIs(rejected[flag], False)
 
     def test_never_suite_inventory_rejects_loss_async_rebinding_and_duplicates(self):
         self.c031_probe_fixture()
@@ -3845,12 +4507,56 @@ class NeverProofTests(unittest.TestCase):
                         consumer()
             file.write_text(original)
 
+    def test_signatures_require_every_synchronous_method_in_the_reviewed_class(self):
+        self.c031_probe_fixture()
+        self.assertEqual(self.mcp._c041_signature_methods(), SIGNATURE_METHODS)
+        file = self.root / "tests/bootstrap/test_c0_signatures.py"
+        original = file.read_text()
+        method = "    def " + SIGNATURE_METHODS[-1]
+        for damage in ("    def test_other", "    async def " + SIGNATURE_METHODS[-1],
+                       "    test_hidden = lambda self: None\n" + method,
+                       method + "(self): pass\n" + method):
+            with self.subTest(replacement=damage):
+                file.write_text(original.replace(method, damage, 1))
+                with self.assertRaises(ValueError):
+                    self.mcp._c041_signature_methods()
+        file.write_text(original.replace(method + "(self)", method + "(self, profiles=())"))
+        with self.assertRaises(ValueError):
+            self.mcp._c041_signature_methods()
+        file.write_text(original.replace(method + "(self):", method + "(self):\n        return"))
+        with self.assertRaisesRegex(ValueError, "identity changed"):
+            self.mcp._c031_inputs()
+        file.write_text(original)
+
+    def test_named_generation_output_is_exactly_one_transcript(self):
+        self.c031_probe_fixture()
+        selectors = self.mcp._c037_generation_oracles()
+        output = unittest_transcript(selectors).encode()
+        self.mcp._c040_unittest_output(output, selectors)
+        summary = output[output.rindex(b"\nRan "):]
+        for addition in (summary, summary.replace(b"OK", b"FAILED (failures=1)"), b"ERROR\n"):
+            with self.subTest(extra=addition), self.assertRaises(ValueError):
+                self.mcp._c040_unittest_output(addition + output, selectors)
+
+    def test_signature_selector_extends_exact_previous_fifty(self):
+        receipt = NativeProofTests.generation_fixture(self)
+        old = (*self.OLD_SELECTORS[:7], *C040_GENERATION_SELECTORS, *self.OLD_SELECTORS[7:])
+        self.assertEqual(len(old), 50)
+        self.assertEqual(tuple(s for s in self.mcp._c037_generation_oracles()
+                               if s != C041_SIGNATURE_SELECTOR), old)
+        for selectors in (old, (*old, C041_SIGNATURE_SELECTOR),
+                          (*self.SELECTORS, C041_SIGNATURE_SELECTOR)):
+            ShiftProofTests.rewrite_generation_inventory(self, receipt, selectors)
+            with mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
+                with self.assertRaisesRegex(ValueError, "invalid reviewed oracle set"):
+                    self.mcp._c031_validate(self.receipt_path.parent.parent, self.before)
+
     def test_never_named_selector_retains_exact_old48(self):
         self.c031_probe_fixture()
         actual = self.mcp._c037_generation_oracles()
         self.assertEqual(actual, self.SELECTORS)
-        self.assertEqual(len(actual), 50)
-        self.assertEqual(tuple(s for s in actual if s not in C040_GENERATION_SELECTORS), self.OLD_SELECTORS)
+        self.assertEqual(len(actual), 51)
+        self.assertEqual(tuple(s for s in actual if s not in C041_GENERATION_ADDITIONS), self.OLD_SELECTORS)
 
     def test_never_missing_selector_cannot_validate_consistent_old_receipt(self):
         receipt = NativeProofTests.generation_fixture(self)
@@ -3864,7 +4570,7 @@ class NeverProofTests(unittest.TestCase):
             "replacement": (never, "test_c0_never_frontend.NeverFrontendTests.test_bad_return_annotations"),
         }
         for label, pair in variants.items():
-            selectors = (*self.OLD_SELECTORS[:7], *pair, *self.OLD_SELECTORS[7:])
+            selectors = (*self.OLD_SELECTORS[:7], *pair, C041_SIGNATURE_SELECTOR, *self.OLD_SELECTORS[7:])
             ShiftProofTests.rewrite_generation_inventory(self, receipt, selectors)
             self.observe(label, receipt)
             # Isolate the reviewed names even when the source and both transcripts agree.
@@ -3875,7 +4581,8 @@ class NeverProofTests(unittest.TestCase):
     def test_never_required_input_cannot_disappear_from_dynamic_catalog(self):
         self.c031_probe_fixture()
         before = self.mcp._c031_inputs()
-        for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py"):
+        for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
+                         "tests/bootstrap/test_c0_signatures.py"):
             self.assertIn(relative, before)
             file = self.root / relative
             original = file.read_bytes()
@@ -3886,7 +4593,8 @@ class NeverProofTests(unittest.TestCase):
 
     def test_never_cached_proof_invalidates_changed_suite_identities(self):
         self.c031_probe_fixture()
-        for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py"):
+        for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
+                         "tests/bootstrap/test_c0_signatures.py"):
             path = self.root / relative
             original = path.read_bytes()
             with self.subTest(changed=relative), self.mcp._c031_scope():
@@ -3924,7 +4632,7 @@ class NeverProofTests(unittest.TestCase):
                     payload = original.replace(b" in 1.000s", b" in 1201.000s")
                     self.assertNotEqual(payload, original)
                 elif variant == "fakePASS":
-                    payload = f"\nRan {len(self.SELECTORS)} tests in 1.0s\n\nOK\n".encode()
+                    payload = f"\nRan {len(self.SELECTORS)} tests in 1.000s\n\nOK\n".encode()
                 else:
                     payload = original.split(b"\n", 1)[1]
                 stream.write_bytes(payload)
@@ -3962,8 +4670,8 @@ class NeverProofTests(unittest.TestCase):
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py", "test_c0_compiler_profile.py",
                     "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py",
                     "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py",
-                    "test_c0_component_generations.py"]
-        for failure in ("none", "test_c0_never_frontend.py", "test_c0_never.py"):
+                    "test_c0_signatures.py", "test_c0_component_generations.py"]
+        for failure in ("none", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py"):
             commands.write_text("")
             env = dict(os.environ, ROOT_DIR=str(REPO_ROOT), PATH=str(directory) + os.pathsep + os.environ.get("PATH", ""),
                        MCP_NEVER_COMMANDS=str(commands), MCP_NEVER_FAILURE=failure)
@@ -3973,7 +4681,8 @@ class NeverProofTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0 if failure == "none" else 73, result.stderr)
             self.assertEqual([pathlib.Path(p).name for p in commands.read_text().splitlines()],
                              expected if failure == "none" else expected[:expected.index(failure) + 1])
-            self.assertEqual(result.stdout.count(b"PASS c0-never-bang\n"), int(failure == "none"))
+            self.assertEqual(result.stdout.count(b"PASS c0-never-bang\n"), int(failure in ("none", "test_c0_signatures.py")))
+            self.assertEqual(result.stdout.count(b"PASS c0-signatures\n"), int(failure == "none"))
             self.assertEqual(result.stdout.count(b"PASS c0-component-generations\n"), int(failure == "none"))
 
 

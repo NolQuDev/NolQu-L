@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Accept `fn label(n: i64, s: bytes) -> bytes` in the experimental canonical
+  compiler. This lets callers reuse static byte values without a copy.
+  Explicit inhabited types select [NQAF/14](../../bootstrap/compiler/c0/SIGNATURES.md).
+  Omitted types still mean i64. Upgrade both components together.
+- Report the expected and supplied types for known `C0B-012` mismatches.
+  For argument mismatches the location remains the call in /12 and /13
+  and the argument root in /14. A `bytes` entry point must change its
+  declaration even when all paths diverge.
+- Store fixed runtime messages in groups of eight bytes in the experimental
+  Core backend source. This saves 17,412 source bytes and preserves the
+  [runtime messages and their locations](../../bootstrap/compiler/c0/BACKEND.md#runtime-diagnostic-storage).
+- Require one ordered report from each generated pair, verify the captured
+  output, supervisor records and final receipt before reusing MCP evidence.
+  Keep an interrupted gate's pending name and available diagnostics. Count
+  snapshot time against the gate budget. Publish success only after checking
+  temporary directory removal.
+  The signature suite joins the existing tests and has a pinned identity.
+
 - Run the two independent Core generation test suites concurrently after
   verifying that B and C match. Keep separate deadlines and transcripts,
   and record results in B then C order. The aggregate budget is unchanged.

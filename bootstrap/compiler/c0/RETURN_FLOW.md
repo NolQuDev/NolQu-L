@@ -1,5 +1,7 @@
 # C0.33 Structural Return Analysis
 
+The [C0.41 signatures](SIGNATURES.md) apply /13 flow rules to /14 and
+check all explicit returns against the declared result, even in dead code.
 C0.40 extends this historical guarantee for NQAF/13 with verified bottom
 calls and literal endless loops. New-format return semantics belong to the
 backend after resolution; [NEVER.md](NEVER.md) defines normal/return/diverge

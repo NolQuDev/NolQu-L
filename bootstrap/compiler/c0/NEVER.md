@@ -4,6 +4,11 @@ For historical ELF comparisons below, the
 [native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
 supersedes byte equality only at the repaired runtime locations.
 
+These /13 rules carry forward to [typed signatures](SIGNATURES.md) in
+/14. An inhabited annotation selects /14 even alongside `!`. A bottom
+argument never supplies a descriptor. Later arguments still undergo all
+static checks. The /14 qualification adds a 51st named generation test.
+
 Maturity: EXPERIMENTAL. This unnumbered design record is PROPOSED; it does
 not imply formal RFC acceptance or a stable language promise. Qualification
 requires the matched component pair, independent review and the gates below.
