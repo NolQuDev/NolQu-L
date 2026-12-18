@@ -7,6 +7,29 @@ was published on 2026-10-29 from
 `26ad9b80b5a3164a20854ce3e3798642fba3f15e`. This does not promote Stable,
 Full Compiler, formal self-hosting or whole-language security qualification.
 
+## C0.42 byte access qualification
+
+Run the eight [byte access tests](../../tests/bootstrap/test_c0_byte_access.py)
+after the signature suite and before the capacity success marker. Require
+one `PASS c0-byte-access` after the suite succeeds. Check the source
+digest of the suite as well as the producer and shell gate. Both B and C
+must report 52 named successes in order, inserting the access contract
+immediately after the signature contract. Preserve the earlier 51 and all
+lifecycle requirements below. Metadata leaves `byte_access_verified` false.
+
+Check both profiles of the [option parser](../../examples/canonical/ready.nql).
+Exercise no arguments, a match, an empty argument, prefix and case mismatches,
+extra arguments and the 4095/4096 boundary. Cover zero and high bytes, wrong
+types even in dead code, shadowing, malformed /15 records, older wire versions,
+the bounds trap and failure to write that diagnostic. Verify machine slots,
+the unsigned comparison, zero extension and mapped-arena cleanup. Locate
+syscalls through the executable ELF segments for either file layout.
+Observe a single release after a bounds fault and after a failed diagnostic.
+Test unannotated return flow, divergent arguments, stale identifier spans
+and a shadowed /14 call relabeled as /15. Test stale call offsets in
+quoted bytes and both line comment forms. The fresh indexed call must
+still report C0R-012 on the empty input.
+
 ## C0.41 typed signature qualification
 
 Run the [signature suite](../../tests/bootstrap/test_c0_signatures.py) for

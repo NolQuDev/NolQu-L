@@ -1,4 +1,4 @@
-# Typed functions, bottom and native NQAF-to-ELF backend, built by B0 compiler profile.
+# Typed calls, byte access, bottom and native NQAF-to-ELF backend built by B0.
 # Flat B0 grammar: exactly sixteen locals, all other state in the mapped arena.
 # See BACKEND.md for regions, metadata phases, legacy bytes and native lifetimes.
 fn main() {
@@ -24,7 +24,7 @@ fn main() {
         count = count + got
     }
     # Header size/field width are selected before any derived record address.
-    byte_store(6820040, (5 <= byte_load(4)) * (byte_load(4) <= 14))
+    byte_store(6820040, (5 <= byte_load(4)) * (byte_load(4) <= 15))
     byte_store(6820041, 16 + 16 * byte_load(6820040))
     byte_store(6820043, 1 + byte_load(6820040))
     byte_store(6820042, byte_load(4) * (byte_load(6820040) == 0) + byte_load(24) * byte_load(6820040))
@@ -35,7 +35,7 @@ fn main() {
     ok = ok * (0 < nodes) * (nodes <= 512 + 65024 * byte_load(6820040)) * (0 < temp) * (temp <= 512 + 65024 * byte_load(6820040))
     ok = ok * (count == byte_load(6820041) + got + byte_load(6820041) * nodes)
     ok = ok * (byte_load(0) == 78) * (byte_load(1) == 81) * (byte_load(2) == 65) * (byte_load(3) == 70)
-    ok = ok * (1 <= byte_load(4)) * (byte_load(4) <= 14) * (byte_load(5) == byte_load(6820041))
+    ok = ok * (1 <= byte_load(4)) * (byte_load(4) <= 15) * (byte_load(5) == byte_load(6820041))
     ok = ok * (byte_load(6) == 0) * (byte_load(7) == 0)
     temp = (byte_load(12) + 256 * byte_load(13)) * (byte_load(6820040) == 0) + (byte_load(16) + 256 * byte_load(16 + 1) + 65536 * byte_load(16 + 2) + 16777216 * byte_load(16 + 3)) * byte_load(6820040)
     ok = ok * (nodes == temp) * (1 <= byte_load(6820042))
@@ -110,7 +110,7 @@ fn main() {
         active = (kind == 39) * (13 <= byte_load(4))
         # Only a function may carry bottom or a result span. Typed parameters
         # have their own name anchor and no producer-provided type address.
-        temp = (byte_load(4) == 14) * ((kind == 39) + (kind == 40))
+        temp = (14 <= byte_load(4)) * ((kind == 39) + (kind == 40))
         ok = ok * ((byte_load(index + 1) <= active) + temp * (2 <= byte_load(index + 1)) * (byte_load(index + 1) <= 3))
         temp = (8257535 + pos) * active * ok + 8384512 * (active * ok == 0)
         byte_store(temp, byte_load(index + 1) == 1)
@@ -413,6 +413,9 @@ fn main() {
         ok = ok * ((active == 0) + active * (byte_load(byte_load(6820041) + start + 1) == temp))
         temp = 100 * (kind == 52) + 116 * (kind == 54)
         ok = ok * ((active * (kind != 53) == 0) + active * (kind != 53) * (byte_load(byte_load(6820041) + start + 2) == temp))
+        # /15 resolves access by exact name. A declaration or call span
+        # must cover the whole identifier, including on either side of '_'.
+        active = active + (byte_load(4) == 15) * ((kind == 39) + (kind == 42))
         index = (byte_load(6820041) + start - 1) * (start != 0) + 8384640 * (start == 0)
         right = byte_load(index)
         temp = (65 <= right) * (right <= 90) + (97 <= right) * (right <= 122) + (48 <= right) * (right <= 57) + (right == 95)
@@ -669,7 +672,7 @@ fn main() {
     pos = 1
     byte_store(6820140, 0)
     while ok * (13 <= byte_load(4)) * (pos <= nodes) {
-        error = 13 + 4 * (byte_load(4) == 14)
+        error = 13 + 4 * (14 <= byte_load(4))
         index = 32 + got + (pos - 1) * 32
         kind = byte_load(index)
         left = byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3)
@@ -828,6 +831,11 @@ fn main() {
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
         byte_store(6819840 + 3, (start) / 16777216)
+        # /15 call names must start in code inside a function. The brace
+        # scan records depth+1, zero for quoted bytes, 255 for comments.
+        active = (byte_load(4) == 15) * (kind == 42)
+        temp = byte_load(6881283 + start * 4)
+        ok = ok * ((active == 0) + active * (1 < temp) * (temp < 255))
         active = (kind == 45) * (count == 0)
         index = 32 + start
         temp = (8 <= length) * (byte_load(6881280 + start * 4) == 1)
@@ -1082,16 +1090,27 @@ fn main() {
         temp = (length == 5) * (byte_load(index) == 119) * (byte_load(index + 1) == 114) * (byte_load(index + 2) == 105) * (byte_load(index + 3) == 116) * (byte_load(index + 4) == 101)
         count = count + 522 * left * temp * (12 <= byte_load(4))
 
+        # /15 names are not reserved. A resolved user ID always wins,
+        # even when its numeric value equals an intrinsic tag.
+        temp = left * (byte_load(4) == 15) * (byte_load(index) == 98) * (byte_load(index + 1) == 121) * (byte_load(index + 2) == 116)
+        temp = temp * (byte_load(index + 3) == 101) * (byte_load(index + 4) == 115) * (byte_load(index + 5) == 95)
+        count = count + 523 * temp * (length == 9) * (byte_load(index + 6) == 108) * (byte_load(index + 7) == 101) * (byte_load(index + 8) == 110)
+        count = count + 524 * temp * (length == 8) * (byte_load(index + 6) == 97) * (byte_load(index + 7) == 116)
+
         index = (2756616 + (pos - 1) * 16) * active * ((kind == 39) + (kind == 42)) + 8384512 * (active * ((kind == 39) + (kind == 42)) == 0)
         byte_store(index, byte_load(index) + 2 * (left != 0) * (count != 0))
         left = byte_load(index)
         index = (3805184 + count - 1) * (left == 1) + 8384640 * (left != 1)
         temp = byte_load(index) * (left == 1) + (count == 513) * (left == 2) + 2 * (514 <= count) * (count <= 517) * (left == 2) + 3 * (count == 519) * (left == 2) + 2 * (520 <= count) * (count <= 521) * (left == 2) + (count == 522) * (left == 2)
+        temp = temp + (left == 2) * ((count == 523) + 2 * (count == 524))
         ok = ok * ((active * (kind == 42) == 0) + active * (kind == 42) * (count != 0) * (temp == byte_load(3805183 + pos)))
-        byte_store(6819972, (byte_load(6819972) + active * (kind == 42) * (left == 2) * (count != 518) * (count != 522) * ok) != 0)
+        byte_store(6819972, (byte_load(6819972) + active * (kind == 42) * (left == 2) * (count != 518) * (count < 522) * ok) != 0)
         byte_store(6820080, (byte_load(6820080) + active * (kind == 42) * (left == 2) * (518 <= count) * (count <= 519) * ok) != 0)
         byte_store(6820081, (byte_load(6820081) + active * (kind == 42) * (left == 2) * (518 <= count) * (count <= 521) * ok) != 0)
         byte_store(6820132, (byte_load(6820132) + active * (kind == 42) * (left == 2) * (count == 522) * ok) != 0)
+        temp = active * (kind == 42) * (left == 2) * ok
+        byte_store(6820182, (byte_load(6820182) + temp * (count == 523)) != 0)
+        byte_store(6820183, (byte_load(6820183) + temp * (count == 524)) != 0)
 
         left = (kind == 39) * (length == 4) * (byte_load(byte_load(6820041) + start) == 109) * (byte_load(byte_load(6820041) + 1 + start) == 97)
         left = left * (byte_load(byte_load(6820041) + 2 + start) == 105) * (byte_load(byte_load(6820041) + 3 + start) == 110) * active * ok
@@ -1113,6 +1132,9 @@ fn main() {
     }
     ok = ok * ((byte_load(6820042) < 3) + ((byte_load(6819968) + 256 * byte_load(6819968 + 1) + 65536 * byte_load(6819968 + 2) + 16777216 * byte_load(6819968 + 3)) != 0))
 
+
+    # /15 requires actual byte access. Do not accept a re-labeled /14.
+    ok = ok * ((byte_load(4) < 15) + ((byte_load(6820182) + byte_load(6820183)) != 0))
 
     # Permission uses resolved intrinsic tags and reverse-propagated statement
     # owners. Real source intervals additionally deny relinked genuine closes.
@@ -1250,25 +1272,26 @@ fn main() {
     }
 
 
-    # /14: map each call's uniquely owned prefix chain to its parameters.
+    # /14+: map each call's uniquely owned prefix chain to its parameters.
     # pos scans once, next walks at most six strictly decreasing IDs per call.
     # Only after validation, reuse +1 of kind43 for its required value type.
-    # ch is a user declaration ID or zero. Only intrinsic write needs bytes.
+    # ch is a user ID or zero. Only the first argument of write, bytes_len
+    # and bytes_at requires bytes. The index at ordinal two remains i64.
     pos = 1
     next = 0
     ch = 0
     count = 0
-    while ok * (byte_load(4) == 14) * (pos <= nodes) {
+    while ok * (14 <= byte_load(4)) * (pos <= nodes) {
         index = got + 32 * pos
         active = (next == 0) * (byte_load(index) == 42)
         index = 2756608 + (pos - 1) * 16
         temp = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         ch = ch * (active == 0) + active * (byte_load(index + 8) == 1) * temp
-        count = count * (active == 0) + active * (byte_load(index + 8) == 2) * (temp == 522)
+        count = count * (active == 0) + active * (byte_load(index + 8) == 2) * (522 <= temp) * (temp <= 524)
         right = byte_load(3805183 + next + (next == 0)) * (next != 0)
         left = (next != 0) * (ch != 0)
         index = (got + 32 * (ch + right)) * left + 8384640 * (left == 0)
-        temp = 1 + count + left * (byte_load(index + 1) == 2)
+        temp = 1 + count * (right == 1) + left * (byte_load(index + 1) == 2)
         index = (got + 32 * next) * (next != 0) + 8384512 * (next == 0)
         byte_store(index + 1, temp)
         index = got + 32 * (next + pos * (next == 0))
@@ -1289,7 +1312,7 @@ fn main() {
         left = byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)
         right = byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)
         # A /14 prefix mismatch belongs to the validated argument root.
-        active = (kind == 43) * (byte_load(4) == 14)
+        active = (kind == 43) * (14 <= byte_load(4))
         temp = index * (active == 0) + active * (got + 32 * right)
         start = byte_load(temp + 4) + 256 * byte_load(temp + 5) + 65536 * byte_load(temp + 6) + 16777216 * byte_load(temp + 7)
         byte_store(6819840, start)
@@ -1324,7 +1347,7 @@ fn main() {
         ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3)) * ((left == 0) + (left != 0) * ((length == 1) + (length == 2) + (length == 3))))
         # /12 and /13 report an incompatible aggregate at the call.
         # /14 checks every value, even after an earlier diverging argument.
-        ch = active * (byte_load(4) == 14)
+        ch = active * (14 <= byte_load(4))
         ok = ok * ((ch == 0) + ch * ((count == byte_load(got + 32 * pos + 1)) + (count == 3)))
         ch = (byte_load(4) < 14) * ((length == 2) + (count == 2) != 0)
         next = next + active * (2 * ch + (ch == 0) * (1 + 2 * ((length == 3) + (count == 3) != 0)))
@@ -1367,7 +1390,7 @@ fn main() {
         # /12..13 check the aggregate at the call. /14 keeps the required
         # type in the validated prefix, including user shadows of write.
         start = (kind == 42) * (byte_load(4) < 14)
-        next = (kind == 43) * (byte_load(4) == 14)
+        next = (kind == 43) * (14 <= byte_load(4))
         index = 2756608 + (pos - 2) * 16
         left = left + start * (1 + (byte_load(index + 8) == 2) * (ch == 522))
         left = left + next * byte_load(got + 32 * (pos - 1) + 1)
@@ -2402,6 +2425,7 @@ fn main() {
         temp = (byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3)) * (ch == 1)
         temp = temp + ((24608 + 6267456 * byte_load(6820040)) * (left == 513) + (24640 + 6267456 * byte_load(6820040)) * (left == 514) + (24672 + 6267456 * byte_load(6820040)) * (left == 515) + (24688 + 6267456 * byte_load(6820040)) * (left == 516) + (24704 + 6267456 * byte_load(6820040)) * (left == 517)) * (ch == 2)
         temp = temp + (6293536 * (left == 518) + 6293568 * (left == 519) + 6293760 * (left == 520) + 6293824 * (left == 521) + 6294272 * (left == 522)) * (ch == 2)
+        temp = temp + (6294304 * (left == 523) + 6294320 * (left == 524)) * (ch == 2)
         temp = temp - count - 4
         ok = ok * ((active == 0) + active * (220 <= count) * (count + 4 <= 24000 + 6267456 * byte_load(6820040)) * (0 - 2147483648 <= temp) * (temp <= 2147483647))
         active = active * ok
@@ -3971,6 +3995,66 @@ fn main() {
     byte_store(index + 23, 49)
     byte_store(index + 24, 192)
     byte_store(index + 25, 195)
+
+    # /15 bytes_len at image+0x600b20. mov rax,[rdi+8] then ret.
+    active = ok * byte_load(6820182)
+    index = 14682912 * active + 8384512 * (active == 0)
+    byte_store(index + 0, 72)
+    byte_store(index + 1, 139)
+    byte_store(index + 2, 71)
+    byte_store(index + 3, 8)
+    byte_store(index + 4, 195)
+
+    # bytes_at at +0x600b30. cmp rsi,[rdi+8] then jae to +0x600b3e.
+    # Only in range: mov rax,[rdi], movzx eax,byte [rax+rsi], ret.
+    # The fault uses r8/r9 from the call site. Preserve the mapped r14
+    # frame and jump to the shared exit70 handler at +0x600000.
+    active = ok * byte_load(6820183)
+    index = 14682928 * active + 8384512 * (active == 0)
+    byte_store(index + 0, 72)
+    byte_store(index + 1, 59)
+    byte_store(index + 2, 119)
+    byte_store(index + 3, 8)
+    byte_store(index + 4, 115)
+    byte_store(index + 5, 8)
+    byte_store(index + 6, 72)
+    byte_store(index + 7, 139)
+    byte_store(index + 8, 7)
+    byte_store(index + 9, 15)
+    byte_store(index + 10, 182)
+    byte_store(index + 11, 4)
+    byte_store(index + 12, 48)
+    byte_store(index + 13, 195)
+    byte_store(index + 14, 65)
+    byte_store(index + 15, 189)
+    byte_store(index + 16, 160)
+    byte_store(index + 17, 11)
+    byte_store(index + 18, 160)
+    byte_store(index + 19, 0)
+    byte_store(index + 20, 65)
+    byte_store(index + 21, 190 - 4 * byte_load(25) * byte_load(6819972))
+    byte_store(index + 22, 57)
+    byte_store(index + 23, 0)
+    byte_store(index + 24, 0)
+    byte_store(index + 25, 0)
+    byte_store(index + 26, 233)
+    byte_store(index + 27, 177)
+    byte_store(index + 28, 244)
+    byte_store(index + 29, 255)
+    byte_store(index + 30, 255)
+    # Keep +0x600b80 for shifts. The 57-byte suffix at +0x600ba0
+    # ends before the bottom guard at +0x600c00.
+    index = 14683040 * active + 8384512 * (active == 0)
+    # error[C0R-012]: byte index out of range, check bytes_len
+    pos = 0
+    temp = 0
+    while active * (pos < 57) {
+        temp = temp / 256 + 3477723884314325605 * (pos == 0) + 2322271028017900882 * (pos == 8) + 7236837239092967778 * (pos == 16)
+        temp = temp + 8007528185189136485 * (pos == 24) + 3199076834095538278 * (pos == 32) + 7070769489618952992 * (pos == 40)
+        temp = temp + 7954883474033570937 * (pos == 48) + 10 * (pos == 56)
+        byte_store(index + pos, temp)
+        pos = pos + 1
+    }
 
     # /13 bottom fault at file0x600c00, suffix0x600c80, main stub0x600d00.
     # Shift suffix stays[0x600c40,0x600c74); bottom uses[0x600c80,0x600cc6).

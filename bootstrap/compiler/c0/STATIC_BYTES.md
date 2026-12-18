@@ -4,7 +4,8 @@ For historical ELF comparisons below, the
 [native diagnostic correction](NATIVE_OS.md#native-diagnostic-overlap-correction)
 supersedes byte equality only at the repaired runtime locations.
 
-C0.41 extends these values to [annotated parameters and results](SIGNATURES.md).
+C0.42 adds [byte length and checked indexing](BYTE_ACCESS.md) without
+exposing the descriptor address. C0.41 extends these values to [annotated parameters and results](SIGNATURES.md).
 The original /12 restrictions below apply to unannotated boundaries.
 C0.40 adds bottom to these historical finite type rules. Existing static-byte
 representation and lifetime remain; [NEVER.md](NEVER.md) defines divergent

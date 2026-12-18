@@ -1,0 +1,31 @@
+# A bounded option parser for the canonical Linux target.
+# Arguments use [128,4224). Diagnostics use [0,128).
+fn matches(option: bytes) -> i64 {
+    let n = arg_copy(1, 128, 4096)
+    if n != bytes_len(option) { return 0 }
+    let i = 0
+    while i < n {
+        if byte_load(128 + i) != bytes_at(option, i) { return 0 }
+        i = i + 1
+    }
+    return 1
+}
+
+fn usage(message: bytes) -> i64 {
+    let n = bytes_len(message)
+    if n > 128 { return 74 }
+    let i = 0
+    while i < n {
+        byte_store(i, bytes_at(message, i))
+        i = i + 1
+    }
+    error_write(0, n)
+    return 2
+}
+
+fn main() -> i64 {
+    let count = arg_count()
+    if count == 1 { return write("ready\n") != 6 }
+    if count == 2 and matches("--quiet") { return 0 }
+    return usage("usage: ready [--quiet]\n")
+}

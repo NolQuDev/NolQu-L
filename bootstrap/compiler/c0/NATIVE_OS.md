@@ -256,7 +256,7 @@ Backend C0B-010 text uses separate offset 6825400 rather than overwriting the
 existing diagnostic length table. The ELF buffer remains `[0x800000,0x1000000)`.
 
 The table uses offsets from the generated image base `0x400000`. They
-are file offsets in contiguous executables. For compact /13 and /14 files, use
+are file offsets in contiguous executables. For compact /13 through /15 files, use
 the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 
 | Relative address | Purpose |
@@ -265,6 +265,8 @@ the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 | `0x600820`, `0x600840` | argc and checked argument-copy helpers |
 | `0x600900`, `0x600940` | address and raw syscall helpers |
 | `0x600a00`, `0x600a20` | argument-index/capacity fatal entries |
+| `0x600b20`, `0x600b30` | [immutable byte length and checked index](BYTE_ACCESS.md) in /15 |
+| `[0x600ba0,0x600bd9)` | invalid byte index (`C0R-012`) in /15 |
 | `[0x604100,0x604145)` | integer overflow or division by zero (`C0R-001`) |
 | `[0x604180,0x6041a0)` | Linux x86-64 `rt_sigaction` data for `SIGPIPE` |
 | `[0x6041a0,0x6041ee)` | signal setup failure (`C0R-002`) |

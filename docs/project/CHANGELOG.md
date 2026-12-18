@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Read immutable data with [`bytes_len` and `bytes_at`](../../bootstrap/compiler/c0/BYTE_ACCESS.md)
+  in experimental canonical Core. Existing functions of the same name
+  still win. An executed out-of-bounds index produces `C0R-012`.
+  A unit that uses these builtins selects NQAF/15. Upgrade both components
+  together. Try the [option parser](../../examples/canonical/ready.nql).
 - Accept `fn label(n: i64, s: bytes) -> bytes` in the experimental canonical
   compiler. This lets callers reuse static byte values without a copy.
   Explicit inhabited types select [NQAF/14](../../bootstrap/compiler/c0/SIGNATURES.md).

@@ -1,9 +1,20 @@
 # C0 Source Frontend
 
+## C0.42 byte access
+
+The format pass recognizes a complete `bytes_len` or `bytes_at` identifier
+followed by an opening parenthesis. After `fn` it sets the corresponding
+declaration flag at arena byte 1180280 or 1180281. Other occurrences in
+that position set call flags at 1180283 and 1180284. Mark 1180282 when
+either call has no matching declaration anywhere in the unit. This selects
+[NQAF/15](BYTE_ACCESS.md) before parsing the first body, so an unannotated
+function can rely on the backend return proof even when the call comes
+later. Shadowed calls alone retain the old format and its return rules.
+
 ## C0.41 function signatures
 
 A colon after a parameter name or an inhabited result token after `->`
-selects NQAF/14, including in units that use logical bang. Type names
+selects NQAF/14 unless byte access requires /15. Type names
 are contextual. The [record table](SIGNATURES.md#transport-and-validation)
 defines function and parameter flags, spans and compatibility. Existing
 parameter counts and argument ordering remain unchanged.
@@ -60,7 +71,7 @@ bounded stacks and existing source/token/node arena limits apply.
 
 
 The sections below retain the original scalar/NQAF/1 and later checkpoint
-contracts. The experimental source contract is **C0.41**.
+contracts. The experimental source contract is **C0.42**.
 [BITWISE.md](BITWISE.md) defines its bitwise extension and required independent
 review and qualification gates. [UNARY_NEGATION.md](UNARY_NEGATION.md) defines
 checked prefix negation and NQAF/7. [RETURN_FLOW.md](RETURN_FLOW.md) defines the

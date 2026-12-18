@@ -130,6 +130,26 @@ class CanonicalCliTests(unittest.TestCase):
                 self.assertEqual(self.output.read_bytes(), previous)
                 self.assertEqual(list(self.temps.iterdir()), [])
 
+    def test_byte_access_cli_preserves_fault_and_rejects_invalid_index_type(self):
+        example = ROOT / "examples/canonical/ready.nql"
+        for profile in ((), ("--compiler-profile",)):
+            with self.subTest(profile=profile):
+                option = self.cli(*profile, "--run", example, "-o", self.output, "--", "--quiet")
+                self.assertEqual((option.returncode, option.stdout, option.stderr), (0, b"", b""))
+                previous = self.output.read_bytes()
+                self.source.write_text('fn main(){return bytes_at("ab",\n    "0")}\n')
+                rejected = self.cli(*profile, "--run", self.source, "-o", self.output)
+                self.assertEqual((rejected.returncode, rejected.stdout), (1, b""))
+                self.assertTrue(rejected.stderr.startswith(
+                    f"{self.source}:2:5: error[C0B-012]: expected i64, got bytes".encode()), rejected.stderr)
+                self.assertEqual(self.output.read_bytes(), previous)
+                self.source.write_text('fn main(){\n  return bytes_at("ab",2)}\n')
+                failed = self.cli(*profile, "--run", self.source, "-o", self.output)
+                self.assertEqual((failed.returncode, failed.stdout), (70, b""), failed.stderr)
+                self.assertTrue(failed.stderr.endswith(
+                    b":2:10: error[C0R-012]: byte index out of range, check bytes_len\n"), failed.stderr)
+                self.assertEqual(list(self.temps.iterdir()), [])
+
     def test_bang_on_write_counts_and_short_circuit_bottom(self):
         self.source.write_text(
             "fn stop() -> ! { stop() }\n"

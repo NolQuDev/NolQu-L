@@ -5,7 +5,8 @@ compiler. Its canonical source is NolQu-L Core-0 and its canonical executable
 is built by B0, not by a host compiler or assembler.
 
 The emitter described by `compiler.nq`/`c0.seed` remains C0.25. The separate
-frontend/backend source contract is experimental C0.41. See [SIGNATURES.md](SIGNATURES.md),
+frontend/backend source contract is experimental C0.42. See [BYTE_ACCESS.md](BYTE_ACCESS.md),
+[SIGNATURES.md](SIGNATURES.md),
 [NEVER.md](NEVER.md),
 [STATIC_BYTES.md](STATIC_BYTES.md) and [REMAINDER.md](REMAINDER.md) and
 [SHORT_CIRCUIT.md](SHORT_CIRCUIT.md). Bitwise behavior remains in
@@ -13,10 +14,14 @@ frontend/backend source contract is experimental C0.41. See [SIGNATURES.md](SIGN
 [UNARY_NEGATION.md](UNARY_NEGATION.md). The C0.33 return contract remains in
 [RETURN_FLOW.md](RETURN_FLOW.md). C0.32 native behavior remains defined in
 [NATIVE_OS.md](NATIVE_OS.md). Scoped syntax/ABI/utility tests and complete-source
-component generations passed at earlier qualified checkpoints. Each changed pair, including C0.41, requires fresh
+component generations passed at earlier qualified checkpoints. Each changed pair, including C0.42, requires fresh
 exact-pair and platform qualification; those prior receipts do not qualify it.
 These are bounded component proofs, not
 Full Compiler, formal self-hosting or complete NolQu-L Safety.
+
+C0.42 adds `bytes_len(s)` and `bytes_at(s, i)` to read immutable data.
+NQAF/15 keeps the same descriptor representation and checks bounds before
+each byte load. See the [option parser](../../../examples/canonical/ready.nql).
 
 C0.41 adds optional `i64` and `bytes` parameter and result annotations.
 NQAF/14 preserves the bounded six-register calling convention. Unannotated

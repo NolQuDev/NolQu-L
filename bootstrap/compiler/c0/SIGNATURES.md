@@ -64,7 +64,8 @@ unreachable bytes result declaration on `main` is invalid.
    /14, including its guard on an unexpected normal return. An inhabited
    function may diverge but cannot reach its closing brace normally.
 4. Conditions, numeric operations and native address/length inputs still
-   require i64 or bottom. Only the existing built-in `write` takes bytes.
+   require i64 or bottom. In /14, `write` is the only built-in that takes
+   bytes. [NQAF/15](BYTE_ACCESS.md) adds checked byte access.
    Lexical `unsafe` changes none of these rules.
 
 For example, `label(0, 7)` fails at the second argument, `!label(1, "")`
@@ -75,7 +76,8 @@ no payload even in a bytes function. `fn f(x: !)` is rejected.
 ## Transport and validation
 
 One explicit inhabited annotation selects NQAF/14, dialect 13, for the
-unit, even when there is also `!` syntax. Runtime profiles 0 and 1 use the
+unit, even when there is also `!` syntax. A resolved [byte access](BYTE_ACCESS.md)
+selects /15 and keeps these signature rules. Runtime profiles 0 and 1 use the
 same rules. The 32-byte header and record widths, counts, source, postorder
 expressions, statement links, arity bound and node kinds do not change.
 Only two record kinds use new values of the byte at +1.
@@ -172,7 +174,9 @@ must report `C0R-001` before negation. Check the linked
 in both /14 arena profiles. Run deterministic B0 builds, the original
 generation oracles plus the signature oracle on each complete B/C pair,
 MCP receipt rejection controls and independent Linux and native checks.
-Require 51 ordered named results per pair and one exact summary. The host
+C0.41 requires 51 ordered named results per pair and one exact summary.
+C0.42 inserts the byte access contract immediately after the signature
+contract and keeps all 51 prior results. The host
 checks the selected class definitions in source without importing the
 suites. Each method must be a synchronous test taking only `self`.
 A generator can return an iterator before its assertions execute, so

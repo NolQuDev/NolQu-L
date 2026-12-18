@@ -6,12 +6,26 @@ compilation still selects R0/NASM; these sources are not translated to that
 compatibility language. The [toolchain guide](../../docs/compiler/CANONICAL_TOOLCHAIN.md)
 explains profiles, projects, installation and remaining host dependencies.
 
+## Option parser
+
+[`ready.nql`](ready.nql) compares a program argument with a static
+[byte value](../../bootstrap/compiler/c0/BYTE_ACCESS.md). It prints `ready`
+and a newline with no arguments, succeeds silently for `--quiet` and
+writes usage to stderr with exit 2 for other short options. The first
+`--` in the command belongs to the driver. A single argument longer
+than 4095 bytes exceeds the copy buffer and raises `C0R-009` with exit 74.
+
+```bash
+./nqlc --backend canonical --run examples/canonical/ready.nql
+./nqlc --backend canonical --run examples/canonical/ready.nql -- --quiet
+```
+
 ## Static label
 
 [`label.nql`](label.nql) passes a status and a byte literal to a helper.
 The helper returns one of two immutable labels. The caller prints `go`
 with a newline and exits with status 0 when `write` returns 3.
-Use the matched [C0.41 pair](../../bootstrap/compiler/c0/SIGNATURES.md).
+Use a pair supporting [C0.41 signatures](../../bootstrap/compiler/c0/SIGNATURES.md).
 
 ```bash
 ./nqlc --backend canonical --check examples/canonical/label.nql

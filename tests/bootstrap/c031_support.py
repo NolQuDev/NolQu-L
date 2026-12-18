@@ -18,6 +18,21 @@ ROOT = Path(__file__).resolve().parents[2]
 PREDECESSORS = ROOT / "tests/bootstrap/fixtures/c031/predecessor"
 
 
+def executable_address(image, offset, size):
+    """Map a known instruction span through the ELF64 executable PT_LOAD."""
+    table, = struct.unpack_from("<Q", image, 32)
+    stride, entries = struct.unpack_from("<HH", image, 54)
+    matches = []
+    for i in range(entries):
+        kind, flags, start, base, _, length = struct.unpack_from("<IIQQQQ", image, table + stride * i)
+        if (kind == 1 and flags & 1 and start <= offset
+                and offset + size <= start + length <= len(image)):
+            matches.append(base + offset - start)
+    if len(matches) != 1:
+        raise ValueError("instruction span must lie in one executable segment")
+    return matches[0]
+
+
 def candidate_binary(variable, default):
     value = os.environ.get(variable, default)
     if not value:
@@ -374,11 +389,43 @@ def encode_profile_source(source):
     return b"NQSC\x01\x01" + bytes(10) + source
 
 
+def _nqaf15_name_depths(source):
+    """Mark possible name anchors. Code has depth + 1, opaque text has zero."""
+    depths = bytearray(len(source))
+    depth = pos = 0
+    while pos < len(source):
+        ch = source[pos]
+        if ch == 35 or source.startswith(b"//", pos):
+            end = source.find(b"\n", pos)
+            pos = len(source) if end < 0 else end + 1
+            continue
+        if ch == 34:
+            pos += 1
+            while pos < len(source) and source[pos] != 34:
+                pos += 2 if source[pos] == 92 else 1
+            if pos >= len(source):
+                raise ValueError("NQAF/15 unterminated bytes")
+        elif ch == 123:
+            depth += 1
+            if depth > 65:
+                raise ValueError("NQAF/15 excessive brace depth")
+        elif ch == 125:
+            depth -= 1
+            if depth < 0:
+                raise ValueError("NQAF/15 unmatched closing brace")
+        else:
+            depths[pos] = depth + 1
+        pos += 1
+    if depth:
+        raise ValueError("NQAF/15 unclosed brace")
+    return depths
+
+
 def decode_nqaf(data):
     if len(data) < 16 or data[:4] != b"NQAF":
         raise ValueError("invalid NQAF header")
     version = data[4]
-    if 5 <= version <= 14:
+    if 5 <= version <= 15:
         if len(data) < 32:
             raise ValueError(f"truncated NQAF/{version} header")
         (_, _, size, flags, length, count, root, tokens, dialect, profile,
@@ -410,7 +457,7 @@ def decode_nqaf(data):
                 "<BBHIIIIIII", data, position)
             reserved = r16 or r1 or r2
             if (version >= 13 and kind == 39
-                    and (node_flags == 1 or (version == 14 and node_flags in (2, 3)))):
+                    and (node_flags == 1 or (version >= 14 and node_flags in (2, 3)))):
                 if not 0 <= r1 < length or not 3 <= r2 <= length - r1:
                     raise ValueError(f"node {index + 1}: invalid result annotation span")
                 annotations[index + 1] = (r1, r2)
@@ -420,7 +467,7 @@ def decode_nqaf(data):
                 "<BBHHHHH4s", data, position)
             reserved = padding != bytes(4)
         allowed_flag = (index + 1 in annotations or
-                        (version == 14 and kind == 40 and node_flags in (2, 3)))
+                        (version >= 14 and kind == 40 and node_flags in (2, 3)))
         if (node_flags and not allowed_flag) or reserved:
             raise ValueError(f"node {index + 1}: reserved fields")
         if offset >= length or not 0 < span <= length - offset:
@@ -431,6 +478,24 @@ def decode_nqaf(data):
     header = dict(version=version, source_length=length, node_count=count,
                   root_id=root, token_count=tokens, dialect=dialect,
                   runtime_profile=profile, source=data[size:size + length])
+    if version == 15:
+        # A newer header alone must not reclassify an older program.
+        functions, calls = set(), set()
+        source = bytes(header["source"])
+        depths = _nqaf15_name_depths(source)
+        for kind, _, offset, span, *_ in nodes:
+            if kind in (39, 42):
+                if (kind == 39 and depths[offset] != 1) or (kind == 42 and depths[offset] < 2):
+                    raise ValueError("NQAF/15 invalid function name location")
+                end = offset + span
+                for adjacent in (source[offset - 1:offset] if offset else b"", source[end:end + 1]):
+                    if adjacent.isalnum() or adjacent == b"_":
+                        raise ValueError("NQAF/15 truncated function name")
+                text = source[offset:end]
+                if text in (b"bytes_at", b"bytes_len"):
+                    (functions if kind == 39 else calls).add(text)
+        if not (calls - functions):
+            raise ValueError("NQAF/15 requires an unshadowed byte access call")
     if version >= 13:
         header['return_annotations'] = annotations
     return header, nodes

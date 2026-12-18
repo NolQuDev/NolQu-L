@@ -11,7 +11,7 @@ import unittest
 from standard_fd_fault import invalidate_standard_fd
 from c031_debugger import Guest
 from c031_support import (ROOT, candidate_binary, decode_nqaf,
-                         encode_profile_source, run_native)
+                         encode_profile_source, executable_address, run_native)
 
 CAPACITY = 16777216
 
@@ -63,7 +63,7 @@ class CompilerProfileTests(unittest.TestCase):
         image = binary.read_bytes()
         pattern = bytes.fromhex(prefix) + b"\x0f\x05"
         self.assertEqual(image.count(pattern), 1, pattern.hex())
-        return 0x400000 + image.index(pattern) + len(pattern) - 2
+        return executable_address(image, image.index(pattern), len(pattern)) + len(pattern) - 2
 
     def sites(self, binary):
         return dict(

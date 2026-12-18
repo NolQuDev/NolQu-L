@@ -5,7 +5,7 @@ For historical ELF comparisons below, the
 supersedes byte equality only at the repaired runtime locations.
 
 These /13 rules carry forward to [typed signatures](SIGNATURES.md) in
-/14. An inhabited annotation selects /14 even alongside `!`. A bottom
+/14 and [byte access](BYTE_ACCESS.md) in /15. A bottom
 argument never supplies a descriptor. Later arguments still undergo all
 static checks. The /14 qualification adds a 51st named generation test.
 
