@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import pty
 import re
+import resource
 import select
 import shutil
 import signal
@@ -52,12 +53,12 @@ class CanonicalCliTests(unittest.TestCase):
             self.env.pop(name, None)
         self.env.update(TMPDIR=str(self.temps), NO_COLOR="1", NOLQUC_COLOR="never")
 
-    def command(self, *argv, input=b"", cwd=None, env=None):
+    def command(self, *argv, input=b"", cwd=None, env=None, preexec_fn=None):
         argv = [str(arg) for arg in argv]
         directory = cwd or self.work
         result = subprocess.run(argv, input=input, cwd=directory, env=env or self.env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                timeout=60, check=False)
+                                timeout=60, check=False, preexec_fn=preexec_fn)
         self.record(argv, directory, result, input)
         return result
 
@@ -118,6 +119,32 @@ class CanonicalCliTests(unittest.TestCase):
         )
         result = self.cli("--run", self.source, "-o", self.output)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"\x00", b""))
+
+    def test_compact_tail_write_failure_preserves_published_executable(self):
+        def limit_output():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+        self.source.write_text("fn main(){return !0}\n")
+        built = self.cli(self.source, "-o", self.output)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        original = self.output.read_bytes()
+        mode = stat.S_IMODE(self.output.stat().st_mode)
+        self.assertEqual(len(original), 83520)
+        self.source.write_text('fn main(){write("changed")return !1}\n')
+        for flags in ((), ("--compiler-profile", "--run")):
+            with self.subTest(flags=flags):
+                failed = self.cli(*flags, self.source, "-o", self.output,
+                                  preexec_fn=limit_output)
+                self.assertEqual((failed.returncode, failed.stdout), (74, b""))
+                self.assertIn(b"output_write failed", failed.stderr)
+                self.assertEqual(self.output.read_bytes(), original)
+                self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), mode)
+                self.assertEqual(list(self.temps.iterdir()), [])
+                # Neither the driver nor compile-source.sh may leave a
+                # partially written executable next to the published one.
+                self.assertEqual(set(self.work.iterdir()), {self.source, self.output, self.temps})
+        self.assertEqual(self.execute(self.output).returncode, 1)
 
     def test_native_utility_check_compile_and_literal_arguments(self):
         self.source.write_bytes((ROOT / "examples/canonical/native_cat.nql").read_bytes())

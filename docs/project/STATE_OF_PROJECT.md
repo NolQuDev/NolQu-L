@@ -223,6 +223,12 @@ programs using prefix `!` or a `-> !` result.
 | `backend.nql` | 253,041 | 59,617 | 49,986 |
 | Limit per input | 262,144 | 65,536 | 65,536 |
 
+The [compact /13 backend](../../bootstrap/compiler/c0/ELF_LAYOUT.md)
+uses 246,709 source bytes, 57,917 tokens and 49,107 nodes in the same
+compiler profile, leaving 15,435 source bytes. The frontend is unchanged.
+A small `return !0` program
+now occupies 83,520 bytes on disk. The 8 MiB output buffer stays fixed.
+
 Changes to the component pair require fresh [generation and host checks](VALIDATION.md#c040-bottom-and-bang-qualification-contract).
 Static bytes cannot cross ordinary i64 parameter or return boundaries.
 Default programs keep 64 KiB of byte storage. The explicit compiler profile

@@ -101,14 +101,14 @@ Each literal emits17 bytes for movabs of the descriptor handle and its indexed
 slot store, excluding surrounding expressions. The static pool adds the decoded
 payload, a16-byte descriptor and0..7 alignment bytes per literal; there is no
 runtime decoding or hidden NUL copy. Variable copying retains existing slot
-loads/stores. The26-byte write adapter at file0x600b00 loads descriptor fields,
+loads/stores. The 26-byte write adapter at image offset `0x600b00` loads descriptor fields,
 returns immediately on empty input or tail-jumps to the existing complete-write
 entry at0x600340. Returning paths preserve callee-saved state and alignment;
 syscall clobbers and fatal diagnostic/cleanup rules remain explicit.
 
-The adapter uses the existing shared stream-runtime layout. A small write
-program currently produces an executable of roughly 6 MiB; this fixed-layout
-size cost remains a limitation. The26 bytes above describe the adapter's
+The adapter uses the shared stream runtime. A small /12 write program
+still produces an executable of roughly 6 MiB. [Compact /13 files](ELF_LAYOUT.md)
+can omit unused blocks while retaining the same addresses. The 26 bytes describe the adapter's
 incremental instructions, with descriptor/payload and shared-runtime storage
 accounted for separately.
 

@@ -10,6 +10,22 @@ retains name, arity and native-permission checks. Older /1..12 rules remain.
 Declared-bottom calls and physical fallthrough have a defined C0R-011/70 guard;
 failed diagnostics retain74. Main has no bottom-to-exit-status conversion.
 [NEVER.md](NEVER.md) defines fields, flow, exact costs, bounds and qualification.
+The [ELF layout decision](ELF_LAYOUT.md) describes when /13 omits unused
+padding and how to locate the same runtime addresses in each layout.
+
+The compiler selects the output addresses of the shared write handler
+and its data separately. A wide record moves the handler by 6,267,456
+bytes and the data by 6,283,840. The 129 handler stores cover offsets
+0–128. The 148 data stores cover 0–68, 128 and 160–237. A single base
+per range removes 275 redundant reads of the record-width flag. No
+store reaches the flag or overlaps the other range.
+
+With compact ELF support, this change reduces the backend source from
+254,700 to 246,709 bytes, its NQAF/5 token count from 59,846 to 57,917
+and its node count from 50,207 to 49,107. The B0-built backend shrinks
+from 389,956 to 376,718 bytes. The 262,144-byte source bound, 65,536
+token and node bounds, and 16-local B0 subset stay fixed. These figures
+measure compiler capacity, independently of the size of user programs.
 
 ## C0.39: Independently Typed Static Byte Values
 
@@ -247,7 +263,7 @@ unchanged. Intrinsic helpers do not consume the user call-depth budget.
 
 One source scan builds line starts; bounded binary searches produce full decimal
 locations through line/column 262,145. Prefix spans, code locations and fixups
-use u32 state. Wide program code stays below file offset `0x600000`, helpers
+use u32 state. Relative to the image base, wide code ends by `0x600000`, helpers
 occupy `[0x600000,0x604000)`, and runtime diagnostic data occupies
 `[0x604000,0x800000)`. Bounds precede native writes and signed rel32 patches.
 Runtime arithmetic/range errors remain exit 70; descriptor/resource failures

@@ -45,12 +45,10 @@ line. Older version strings describe historical checkpoints, not current maturit
 - static bytes in /12 have program lifetime and an RX descriptor; assignment
   preserves inferred type. No string allocator, ownership checker or raw-pointer
   conversion is added; see [STATIC_BYTES.md](../../bootstrap/compiler/c0/STATIC_BYTES.md)
-- the existing shared stream-runtime layout makes even a small canonical write
-  program roughly 6 MiB. Static byte storage is bounded; compact runtime/helper
-  placement has not been implemented.
-- small /13 bang or bottom-contract programs also emit roughly 6 MiB through
-  that shared layout, even without stream I/O; see the measured examples in
-  [NEVER.md](../../bootstrap/compiler/c0/NEVER.md).
+- small /5 through /12 programs can still cost roughly 6 MiB on disk.
+  [NQAF/13](../../bootstrap/compiler/c0/ELF_LAYOUT.md) omits whole unused
+  64 KiB blocks when possible. It retains the runtime and the original
+  virtual addresses. Static byte storage and compiler output remain bounded.
 - native unsafe blocks check permission/headers/source containment, not general
   ownership, lifetimes, syscall-specific kernel effects or full Safety modes
 - `byte_address` exposes raw bits after checking a span; later pointer use is
