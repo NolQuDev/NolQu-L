@@ -159,7 +159,7 @@ def load_mcp(root: pathlib.Path):
 class NolQuMcpCoreTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory(prefix="nolqu-mcp-test-")
-        self.root = pathlib.Path(self.temp_dir.name)
+        self.root = pathlib.Path(self.temp_dir.name).resolve(strict=True)
         (self.root / "VERSION").write_text("1.2.3\n", encoding="utf-8")
         for name in ("nql", "nqlc"):
             path = self.root / name

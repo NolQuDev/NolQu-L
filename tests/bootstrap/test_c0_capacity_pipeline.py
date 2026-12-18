@@ -188,7 +188,7 @@ class CapacityPipelineTests(unittest.TestCase):
         self.source.chmod(0)
         if os.access(self.source, os.R_OK):
             # This proot host may still permit reads; inject EACCES at byte copy.
-            self.shim("cat", "sys.stderr.write('test copy: Permission denied (EACCES)\\n')\nsys.exit(1)\n")
+            self.shim("head", "sys.stderr.write('test copy: Permission denied (EACCES)\\n')\nsys.exit(1)\n")
         self.assert_failed(self.build("--compiler-profile", self.source, self.output), 1)
 
     def test_protected_paths_hardlinks_and_symlinks(self):
@@ -253,9 +253,11 @@ class CapacityPipelineTests(unittest.TestCase):
     def test_copy_failure_after_all_bytes_does_not_run_frontend(self):
         marker = self.root / "frontend invoked"
         self.runner_shim(f"pathlib.Path({str(marker)!r}).touch()\nos.execv(REAL, [REAL, *sys.argv[1:]])\n")
-        self.shim("cat", "result = subprocess.run([REAL, *sys.argv[1:]])\nsys.exit(73 if result.returncode == 0 else result.returncode)\n")
-        self.assert_failed(self.build("--compiler-profile", self.source, self.output), 73)
-        self.assertFalse(marker.exists())
+        self.shim("head", "result = subprocess.run([REAL, *sys.argv[1:]])\nsys.exit(73 if result.returncode == 0 else result.returncode)\n")
+        for flags in ((), ("--compiler-profile",)):
+            with self.subTest(flags=flags):
+                self.assert_failed(self.build(*flags, self.source, self.output), 73)
+                self.assertFalse(marker.exists())
 
     def test_protected_path_resolution_failure_fails_closed(self):
         self.shim("readlink", """
@@ -270,7 +272,7 @@ class CapacityPipelineTests(unittest.TestCase):
         ready = self.root / "descendant ready"
         descendant = ("import pathlib,time; pathlib.Path(" + repr(str(ready))
                       + ").touch(); time.sleep(60)")
-        self.shim("cat", f"""
+        self.shim("head", f"""
             result = subprocess.run([REAL, *sys.argv[1:]])
             assert result.returncode == 0
             child = subprocess.Popen([sys.executable, '-c', {descendant!r}],
@@ -340,7 +342,7 @@ class CapacityPipelineTests(unittest.TestCase):
                 for shim in self.commands.iterdir():
                     shim.unlink()
                 if component == "copy":
-                    self.shim("cat", textwrap.dedent(readonly_output) +
+                    self.shim("head", textwrap.dedent(readonly_output) +
                               "os.execv(REAL, [REAL, *sys.argv[1:]])\n")
                 else:
                     self.runner_shim(
@@ -353,6 +355,67 @@ class CapacityPipelineTests(unittest.TestCase):
                     self.assertIn(b"Bad file descriptor", result.stderr)
                 else:
                     self.assertIn(b"output_write failed", result.stderr)
+
+    def test_transport_is_bounded_before_frontend_for_both_profiles(self):
+        from c031_support import encode_profile_source
+        observed = self.root / "received bytes"
+        self.runner_shim(f"""
+            if pathlib.Path(sys.argv[1]).name == 'c0-frontend.seed':
+                pathlib.Path({str(observed)!r}).write_bytes(pathlib.Path('/proc/self/fd/0').read_bytes())
+            os.execv(REAL, [REAL, *sys.argv[1:]])
+        """)
+        program = b'fn main(){return 7}#'
+        limit = program.ljust(262144, b"a")
+        for flags in ((), ("--compiler-profile",)):
+            for suffix in (b"", b"\x00", b"\x00" * 786432):
+                with self.subTest(flags=flags, extra=len(suffix)):
+                    source = limit + suffix
+                    self.source.write_bytes(source)
+                    observed.unlink(missing_ok=True)
+                    result = self.build(*flags, self.source, self.output)
+                    prefix = source[:262145]
+                    self.assertEqual(observed.read_bytes(), encode_profile_source(prefix) if flags else prefix)
+                    if suffix:
+                        self.assert_failed(result, 1)
+                        self.assertIn(b"input:1:262145: error[C0P-002]", result.stderr)
+                    else:
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
+                        self.assertEqual(run_native(self.output).returncode, 7)
+                        self.assert_clean()
+                        self.output.write_bytes(self.old[0])
+                        self.output.chmod(self.old[1])
+
+    def test_short_sources_retain_frontend_diagnostics(self):
+        for flags in ((), ("--compiler-profile",)):
+            # Only a bare, unframed file can begin a truncated NQSC header.
+            cases = ((b"", 1, "004"), (b"f", 1, "004"), (b"fn", 3, "004"),
+                     (b"fn ", 4, "004"), (b"NQS", 1, "004"),
+                     (b"NQSC", 1, "004" if flags else "013"),
+                     (b"\x00", 1, "001"), (b"\xff", 1, "001"))
+            for source, column, code in cases:
+                with self.subTest(flags=flags, source=source):
+                    self.source.write_bytes(source)
+                    result = self.build(*flags, self.source, self.output)
+                    self.assert_failed(result, 1)
+                    prefix = f"input:1:{column}: error[C0P-{code}]".encode()
+                    self.assertTrue(result.stderr.startswith(prefix), result.stderr)
+
+    def test_raw_source_cannot_select_an_internal_profile(self):
+        from c031_support import encode_profile_source
+        source = b"fn main(){byte_store(65536,42) return byte_load(65536)}"
+        self.source.write_bytes(encode_profile_source(source))
+        backend = self.root / "unexpected backend"
+        self.runner_shim(f"""
+            if pathlib.Path(sys.argv[1]).name == 'c0-backend.seed':
+                pathlib.Path({str(backend)!r}).touch()
+            os.execv(REAL, [REAL, *sys.argv[1:]])
+        """)
+        result = self.build(self.source, self.output)
+        self.assert_failed(result, 1)
+        self.assertIn(b"--compiler-profile", result.stderr)
+        self.assertFalse(backend.exists())
+        self.assert_failed(self.build("--compiler-profile", self.source, self.output), 1)
+        self.assertFalse(backend.exists())
 
     def test_exact_profile_transport(self):
         from c031_support import encode_profile_source
@@ -500,7 +563,7 @@ class CapacityPipelineTests(unittest.TestCase):
                         os.execvp('sleep', ['sleep', '60'])
                     """
                     if stage == "copy":
-                        self.shim("cat", textwrap.dedent(block))
+                        self.shim("head", textwrap.dedent(block))
                     elif stage in ("frontend", "backend"):
                         self.runner_shim(f"""
                             if pathlib.Path(sys.argv[1]).name == {'c0-' + stage + '.seed'!r}:

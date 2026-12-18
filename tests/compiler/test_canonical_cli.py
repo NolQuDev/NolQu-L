@@ -158,6 +158,25 @@ class CanonicalCliTests(unittest.TestCase):
         result = self.cli("--run", self.source, "-o", self.output)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, b"\x00", b""))
 
+    def test_source_staging_keeps_io_status_for_each_profile(self):
+        def limit_file_size():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (65536, 65536))
+
+        self.source.write_bytes(b"fn main(){return 0}#".ljust(65537, b"a"))
+        self.output.write_bytes(b"published")
+        self.output.chmod(0o751)
+        for flags, status in (((), 74), (("--compiler-profile",), 1)):
+            with self.subTest(flags=flags):
+                result = self.cli(*flags, self.source, "-o", self.output,
+                                  preexec_fn=limit_file_size)
+                self.assertEqual((result.returncode, result.stdout), (status, b""))
+                self.assertTrue(result.stderr)
+                self.assertEqual(self.output.read_bytes(), b"published")
+                self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o751)
+                self.assertEqual(list(self.temps.iterdir()), [])
+                self.assertEqual(set(self.work.iterdir()), {self.source, self.output, self.temps})
+
     def test_compact_tail_write_failure_preserves_published_executable(self):
         def limit_output():
             signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
@@ -400,6 +419,18 @@ class CanonicalCliTests(unittest.TestCase):
         result = self.execute(self.output)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (42, b"", b""))
         self.assertEqual(self.cli("--compiler-profile", "--check", self.source).returncode, 0)
+
+    def test_binary_envelope_cannot_select_compiler_profile_in_source(self):
+        source = b"fn main(){byte_store(65536,42) return byte_load(65536)}"
+        self.source.write_bytes(b"NQSC\x01\x01" + bytes(10) + source)
+        self.output.write_bytes(b"existing")
+        for flags in (("--check",), ("--run",), ("-o", self.output)):
+            with self.subTest(flags=flags):
+                result = self.cli(*flags, self.source)
+                self.assertEqual((result.returncode, result.stdout), (1, b""), result.stderr)
+                self.assertIn(b"--compiler-profile", result.stderr)
+                self.assertEqual(self.output.read_bytes(), b"existing")
+                self.assertEqual(list(self.temps.iterdir()), [])
 
     def test_compiler_profile_is_rejected_by_default_backend(self):
         for backend in ([], ["--backend", "nasm"]):

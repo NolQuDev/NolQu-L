@@ -1,5 +1,18 @@
 # NolQu-L Compatibility
 
+## Canonical source files and internal framing
+
+The public canonical driver and `compile-source.sh` take source text.
+A file with a binary NQSC prefix could previously select the larger arena
+without a command-line request. Remove the 16-byte header and request
+`--compiler-profile` for that source. Tools speaking NQSC/1 directly to
+the frontend may keep doing so. Existing executables, runtime interfaces,
+the reference compiler and compiler seeds are unchanged.
+
+The wrapper requires `head -c` and a private workspace with room for up
+to 262161 bytes of staged input alongside the AST. Restoring the previous
+wrapper reintroduces unbounded staging and the profile-selection defect.
+
 ## C0.42 development compatibility
 
 A call to the new [byte intrinsics](../../bootstrap/compiler/c0/BYTE_ACCESS.md) selects

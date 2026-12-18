@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bound canonical source staging to 262145 source bytes plus the optional
+  16-byte transport header. Plain `.nql` files can no longer select the
+  larger arena through an embedded NQSC envelope. Supply the source text
+  and pass `--compiler-profile` explicitly.
 - Read immutable data with [`bytes_len` and `bytes_at`](../../bootstrap/compiler/c0/BYTE_ACCESS.md)
   in experimental canonical Core. Existing functions of the same name
   still win. An executed out-of-bounds index produces `C0R-012`.
