@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import socket
 import struct
 import tempfile
 import unittest
@@ -52,10 +53,75 @@ class NativeRuntimeTests(unittest.TestCase):
     def raw_site(self,binary):
         return self.site(binary,'4d8b4b280f05')
 
+    def check_native_diagnostic_slots(self, profile):
+        arithmetic = b'error[C0R-001]: integer overflow or division by zero; check operands\n'
+        signal_error = b'input:1:1: error[C0R-002]: cannot ignore SIGPIPE; check kernel signal support\n'
+        action = struct.pack('<4Q', 1, 0, 0, 0)
+        for compact, op in ((False, 'let n=arg_count()'), (True, 'let n=arg_copy(0,0,1024)'),
+                            (False, raw_body('byte_address(0,1)')),
+                            (True, 'if 0 {' + raw_body('syscall6(39,0)') + '}')):
+            with self.subTest(op=op, compact=compact, profile=profile):
+                expr = '!(1/0)' if compact else '(1/0)'
+                binary = self.program('fn main(){' + op + '\nreturn ' + expr + '}', profile)
+                self.assertEqual(self.wire[4], 13 if compact else 6)
+                result = run_native(binary)
+                line = self.source.count(b'\n') + 1
+                column = 11 if compact else 10
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (70, b'', f'input:{line}:{column}: '.encode() + arithmetic))
+                # Resolve the runtime through PT_LOAD for both ELF layouts.
+                image = binary.read_bytes()
+                offset, = struct.unpack_from('<Q', image, 32)
+                size, count = struct.unpack_from('<HH', image, 54)
+                headers = [struct.unpack_from('<II6Q', image, offset + i * size) for i in range(count)]
+                loads = [p for p in headers if p[0] == 1]
+                self.assertEqual(len(loads), 2 if compact else 1)
+
+                def at(address, length):
+                    start, = (p[2] + address - p[3] for p in loads
+                              if p[3] <= address and address + length <= p[3] + p[5])
+                    return image[start:start + length]
+                self.assertEqual(at(0xa04100, len(arithmetic)), arithmetic)
+                self.assertEqual(at(0xa04180, 32), action)
+                self.assertEqual(at(0xa041a0, len(signal_error)), signal_error)
+                for stub, suffix, text in (
+                    (0xa00a00, 0xa04300, b': error[C0R-008]: argument index out of bounds; check arg_count and index\n'),
+                    (0xa00a20, 0xa04380, b': error[C0R-009]: argument exceeds destination capacity; provide room for NUL\n'),
+                ):
+                    self.assertEqual(at(stub + 2, 4), struct.pack('<I', suffix + 2))
+                    self.assertEqual(at(stub + 8, 4), struct.pack('<I', len(text) - 2))
+                    self.assertEqual(at(suffix, len(text)), text)
+
+        # SIGPIPE must be ignored even when argv support and a byte arena coexist.
+        binary = self.program('fn main(){let n=arg_count() return output_write(0,1)}', profile)
+        # A half-closed local socket forces EPIPE even if a tracer retains a duplicate.
+        reader, writer = socket.socketpair()
+        with reader, writer:
+            reader.shutdown(socket.SHUT_RD)
+            with self.assertRaises(BrokenPipeError):
+                os.write(writer.fileno(), b'X')
+            result = run_native(binary, stdout=writer)
+        self.assertEqual((result.returncode, result.stderr),
+                         (74, b'input:1:36: error[C0R-006]: output_write failed; check output descriptor\n'))
+        if profile:
+            oracle = profile_oracle.CompilerProfileTests(methodName='runTest')
+            sites = oracle.sites(binary)
+            with Guest(binary) as guest:
+                base = oracle.acquire(guest, sites)
+                guest.bp(sites['signal'])
+                regs = guest.until(sites['signal'])
+                self.assertEqual((regs['rax'], regs['rdi'], regs['rsi'], regs['rdx'], regs['r10']),
+                                 (13, 13, 0xa04180, 0, 8))
+                self.assertEqual(guest.read_memory(regs['rsi'], 32), action)
+                guest.inject(-22)
+                guest.bp(sites['signal'], False)
+                self.assertEqual(oracle.cleanup(guest, sites, 74, base=base), (74, b'', signal_error))
+
     def test_argv_exact_bytes_and_bounds(self):
         # Exact argument bytes, including argv0, empty, spaces and invalid UTF-8.
         body='let i=0 while i<arg_count(){let n=arg_copy(i,0,4096) output_write(0,n+1) i=i+1} return 0'
         for profile in (False,True):
+            self.check_native_diagnostic_slots(profile)
             binary=self.program('fn main(){'+body+'}',profile)
             args=(b'',b'a b',b'\xff\x80\nZ',b'--literal')
             self.result(binary,output=os.fsencode(binary)+b'\0'+b'\0'.join(args)+b'\0',args=args)
