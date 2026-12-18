@@ -165,6 +165,7 @@ They are caller source behavior, not hidden `syscall6` behavior.
 | --- | --- | --- |
 | `C0P-014` | missing/empty/invalid required safety header | 1; no AST |
 | `C0S-001` | resolved raw intrinsic outside its owning unsafe source scope | 1; no AST |
+| `C0B-006` | invalid source anchor, including a false `unsafe` opener | 1; no ELF |
 | `C0B-010` | backend unsafe permission/source-containment rejection | 1; no ELF |
 | `C0B-008` | existing call-resolution/arity diagnostic | 1; no ELF |
 | `C0B-009` | existing unsupported-profile diagnostic, unchanged | 1; no ELF |
@@ -187,7 +188,8 @@ dialect 5. It retains wide32 storage: 32-byte header, exact source bytes and
 32-byte records, u32 spans/IDs, profile 0 or 1 and zero reserved fields. NQSC/1
 profile transport is unchanged. Successful legacy programs retain their
 NQAF/1..5 meaning and tested byte outputs; /1..5 cannot activate the new raw
-operations. A shadow alone does not force /6. Unsupported /7 is rejected.
+operations. A shadow alone does not force /6. The C0.32 reader rejected
+/7. Later readers require the dialect corresponding to each version.
 
 | New kind | Anchor | Children / flags / links |
 | --- | --- | --- |
@@ -202,6 +204,31 @@ requires each raw call to lie inside an owning unsafe source interval. Moving
 a genuine close node after a source-outside call cannot grant permission.
 Both AST ownership and source containment are required. This bounded /6 check
 does not authenticate all source text or establish whole-AST/source equivalence.
+
+### Contextual opener validation
+
+For /6 and later, kind 45 must start at the first byte of a complete
+`unsafe` identifier in code inside braces. The backend scans ordinary words
+and tracks an `if` or `while` condition until the next real opening brace.
+Thus `if unsafe { ... }` tests a variable, even across line comments.
+The final word in `if 0#unsafe` is comment text. In neither case may a
+record at that word authorize a raw operation. The frontend reports
+`C0S-001` for an unguarded raw operation in the body. The backend rejects
+a false opener with `C0B-006` before emission.
+
+Whitespace and line comments preserve a possible statement boundary.
+An identifier, decimal, closing quote, `)`, `;` or a brace can precede a
+block. Keywords and pending operators cannot. `and`, `or` and `not`
+remain ordinary identifiers in historical /6–8 records and become
+[logical operators](SHORT_CIRCUIT.md) from /9. Quoted bytes are opaque
+from /12 onward, including escaped quotes. Earlier versions reject a
+quote outside a comment. Header, ownership and containment checks still
+apply separately. This check does not parse the preceding expression.
+
+The scan takes linear time in source bytes. No extra runtime checks or
+program storage are required. To roll back, restore the matched backend
+source, seed and pin together. Keep untrusted wire input away from older
+readers that lack the opener check.
 
 ## Bounds And Storage
 
@@ -222,7 +249,7 @@ in a generated program. They fit the existing explicit 16 MiB compiler profile.
 | frontend | `[0x6a0000,0x6b0000)` | exact-name classes, not permission flags |
 | backend | `[0x600000,0x680000)` | eight-byte per-node native metadata |
 | backend | `[0x680000,0x690000)` | existing control/state/diagnostic region, including new scope scratch |
-| backend | `[0x690000,0x790000)` | u32 source-brace correspondence table |
+| backend | `[0x690000,0x790000)` | One slot per source byte. A real `{` stores its matching end as u32. At `u` the low byte marks a possible opener. The high byte on non-braces remains available for header classification. |
 
 Frontend parsing stacks are reused only after their old values are dead.
 Backend C0B-010 text uses separate offset 6825400 rather than overwriting the

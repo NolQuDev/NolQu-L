@@ -32,8 +32,58 @@ include the previous 48 tests, the Never contract and the frontend bang
 token boundary test. Missing or stale inputs, substituted pairs, omitted
 selectors or partial success must leave the Never and bang flags false.
 A previous qualified pair cannot qualify changed bytes.
-The bootstrap runner also requires four bounded producer controls for actual
-pair selection, complete named transcripts and stable input identities.
+The bootstrap runner also checks actual pair selection, complete named
+transcripts, stable input identities, overlapping execution, independent
+failure and timeout reporting, and cleanup after a failed second launch.
+
+### Shared generation execution rules
+
+Apply the full selector inventory of the candidate under test, including
+every new generation contract. The counts above describe the C0.40 baseline.
+
+Build A, B and C in sequence. Compare B with C and run the ordinary and
+native corpora for A1, B and C before starting the two independent named
+suites. Each suite uses its own process group, temporary workspace, machine
+artifacts and exact generated pair. Both keep the same selector order and
+1,200-second deadline measured from launch. One worker owns each session
+from launch to final wait. A stalled launch does not block the other timer.
+The worker checks for cancellation while draining the child's pipes. The
+deadline cannot interrupt a blocked system call inside process creation.
+
+The two named stages close the stage list in B then C order on success.
+Workers use `DEVNULL` for standard input. The receipt must record empty
+input. Both the recorded binary and the command must name the absolute
+path to `python3` selected by the capacity gate from its working directory
+and inherited `PATH`. The MCP gate anchors relative entries at the project
+root. It skips unreachable paths containing `..` and normalizes reachable
+ones to the same directory. It rejects a resolved directory that would
+split into multiple search entries. Both supervisors retain the server's
+interpreter path relative to its original working directory, including
+the final symlink. The check establishes local launch consistency. It
+does not authenticate the interpreter or the host.
+Only the parent records results, in B then C order when both are available.
+It validates completed runs even if the other launch or a workspace cleanup
+failed. Cancellation prevents pending launches once observed. If termination
+is required, the worker allows up to five seconds to drain pipes and another
+five to reap the leader if needed. The receipt identifies incomplete cleanup.
+The producer and consumer reject these failures, nonzero exits and timeouts.
+The consumer also requires the recorded B and C workspaces to be distinct
+siblings. A successful suite must report its 1,200-second limit and a positive
+elapsed time below that limit. Every expected method must pass in order,
+followed by a single successful summary. The suite duration may exceed the
+parent's measurement by at most 0.5 ms for rounding to milliseconds. These
+fields describe the run. Verifying a receipt is separate from observing live
+processes.
+
+The worker keeps the longest cumulative reading of each pipe, even if the
+last attempt reports no data. After reaping a child with both pipes closed,
+a nonblocking read recovers output buffered before a wait timeout. A cleanup
+error still disqualifies the run. Each launched suite's available output goes
+to the generation directory if storage permits. To retain
+these files after a standalone run set `C031_WORK` to a private directory.
+The managed probe keeps the generation receipt and outer gate streams after
+cleanup. Individual raw transcripts in the temporary workspace disappear.
+Hosts need room for both temporary workspaces while the suites overlap.
 The aggregate component probe has a 3,000-second budget. The retained
 Native C0.39 run took 2,178 seconds. The new suites and expanded B/C
 header/oracle matrices require additional execution time. This host budget

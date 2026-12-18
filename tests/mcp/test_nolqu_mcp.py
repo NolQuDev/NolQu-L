@@ -27,7 +27,7 @@ def unittest_transcript(selectors):
     """Synthetic command-boundary output; never compiler qualification."""
     return ("".join(f"{selector.rsplit('.', 1)[1]} ({selector}) ... ok\n"
                     for selector in selectors)
-            + f"\nRan {len(selectors)} tests in 1.0s\n\nOK\n")
+            + "\n" + "-" * 70 + f"\nRan {len(selectors)} tests in 1.000s\n\nOK\n")
 
 
 def never_suite_transcripts():
@@ -363,9 +363,13 @@ class NolQuMcpCoreTests(unittest.TestCase):
             with self.subTest(probe=probe.__name__), mock.patch.object(
                     self.mcp, "_c031_command", side_effect=self.c031_gate_result) as command, mock.patch.object(
                     self.mcp, "_c031_validate", side_effect=unit_validate) as validate:
-                result = probe()
+                path = "relative-bin" + os.pathsep + os.environ.get("PATH", "")
+                with mock.patch.dict(os.environ, PATH=path):
+                    result = probe()
                 self.assertEqual([pathlib.Path(call.args[0][-1]).stem for call in command.call_args_list],
                                  ["c0_frontend", "c0_backend", "c0_capacity"])
+                for call in command.call_args_list:
+                    self.assertEqual(call.args[3]["PATH"].split(os.pathsep)[0], str(self.mcp.ROOT / "relative-bin"))
                 validate.assert_called_once()
                 self.assertTrue(result["ok"])
                 self.assertTrue(result["evidence"]["unit_only_validation_control"])
@@ -486,9 +490,27 @@ class NolQuMcpCoreTests(unittest.TestCase):
                              "NOT_IMPLEMENTED")
 
     def test_c031_scoped_runner_preserves_raw_output_before_display_truncation(self):
-        self.mcp.MAX_STDOUT_BYTES = 96
-        result = self.mcp._c031_command(
-            [sys.executable, "-c", "print('x' * 512)"], self.root / "command", 5)
+        interpreter = os.path.abspath(sys.executable)
+        # This relative executable exists only in the server's startup
+        # directory. Both supervisors run from the distinct project root.
+        launch = self.mcp.ROOT / "launch"
+        launch.mkdir()
+        alias = launch / "server-python"
+        alias.symlink_to(interpreter)
+        previous = pathlib.Path.cwd()
+        with mock.patch.object(sys, "executable", "./server-python"):
+            try:
+                os.chdir(launch)
+                server = load_mcp(self.root)
+            finally:
+                os.chdir(previous)
+            server.MAX_STDOUT_BYTES = 96
+            result = server._c031_command(
+                [interpreter, "-c", "print('x' * 512)"], self.root / "command", 5)
+            plain = server._run_process([interpreter, "-c", "print(42)"], cwd=self.root,
+                                        timeout=5, env=None, stdin=None)
+        self.assertEqual(server._SUPERVISOR_PYTHON, str(alias))
+        self.assertEqual((plain.returncode, plain.stdout, plain.stderr), (0, b"42\n", b""))
         self.assertTrue(result["ok"], result)
         self.assertTrue(result["cleanup_complete"])
         self.assertTrue(result["stdout_truncated"])
@@ -582,6 +604,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
                                 environment={"C0_FRONTEND": components["frontend"]["path"],
                                              "C0_BACKEND": components["backend"]["path"],
                                              "PYTHONPATH": str(self.root / "tests/bootstrap"),
+                                             "TMPDIR": "/tmp/c031-oracle-" + generation,
                                              "C032_NATIVE_EVIDENCE_DIR": str(directory / (generation + "-native-machine"))}))
         receipt = dict(component_generations_verified=True, rejections=[], cwd=str(self.root),
                        argv=[str(self.root / "tests/bootstrap/test_c0_component_generations.py"), "-v"],
@@ -2714,14 +2737,16 @@ class NativeProofTests(unittest.TestCase):
             and any(isinstance(t, ast.Name) and t.id == "GENERATION_ORACLES" for t in n.targets))
         streams = []
         work = directory / "work-synthetic"
-        for label, (status, output) in required.items():
+        # Both named suites follow all ordinary and native corpus stages.
+        for label in sorted(required, key=lambda name: name.endswith("-named-oracles")):
+            status, output = required[label]
             error, payload = b"", b""
             if label in {f"{g}-{c}" for g in ("A1", "A2") for c in ("frontend", "backend")}:
                 binary = self.root / "bootstrap/compiler/b0/x86_64-linux/b0.seed"
                 command = [str(binary), "--compiler-profile"]
             elif label.endswith("-named-oracles"):
-                binary = pathlib.Path(sys.executable)
-                command = [sys.executable, "-B", "-W", "error::ResourceWarning", "-m", "unittest", "-v", *selectors]
+                binary = pathlib.Path(shutil.which("python3", path=self.mcp._c031_gate_path()))
+                command = [str(binary), "-B", "-W", "error::ResourceWarning", "-m", "unittest", "-v", *selectors]
                 error = unittest_transcript(selectors).encode()
             else:
                 generation = label.split("-", 1)[0]
@@ -2762,6 +2787,8 @@ class NativeProofTests(unittest.TestCase):
                 pathlib.Path(str(prefix) + "." + suffix).write_bytes(content)
             streams.append(dict(label=label, prefix=str(prefix), binary=str(binary), command=command,
                 returncode=status, timed_out=False, input=fingerprint(payload), stdout=fingerprint(output), stderr=fingerprint(error)))
+            if label.endswith("-named-oracles"):
+                streams[-1].update(timeout_seconds=1200, elapsed_seconds=1.5)
         identity = lambda label: {key: artifacts[label][key] for key in ("bytes", "sha256")}
         pairs = {**{f"A1-A2-{c}": (f"A1-{c}", f"A2-{c}") for c in ("frontend", "backend")},
                  **{f"selected-A1-{c}": (f"A1-{c}", f"A1-{c}") for c in ("frontend", "backend")},
@@ -2772,7 +2799,7 @@ class NativeProofTests(unittest.TestCase):
             oracles.append(dict(generation=generation, selectors=list(selectors), components=components,
                 returncode=0, timed_out=False, child_reaped=True, temporary_removed=True,
                 environment=dict(C0_FRONTEND=components["frontend"]["path"], C0_BACKEND=components["backend"]["path"],
-                                 PYTHONPATH=str(self.root / "tests/bootstrap"), TMPDIR="/tmp/synthetic-removed",
+                                 PYTHONPATH=str(self.root / "tests/bootstrap"), TMPDIR="/tmp/c031-oracle-" + generation,
                                  C032_NATIVE_EVIDENCE_DIR=machine["machine_evidence"][generation]["directory"])))
         inputs = {"bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
                   "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py", "tests/bootstrap/c031_debugger.py",
@@ -2803,7 +2830,60 @@ class NativeProofTests(unittest.TestCase):
         accepted = self.validate_synthetic(receipt)
         self.assertEqual((accepted["stages"], accepted["checks"]), (722, 275))
         self.assertEqual(len(accepted["native_machine_artifacts"]), 16)
-        for failure in ("check", "artifact", "selector", "return-selector", "unary-selector", "bitwise-selector", "short-circuit-selector", "identity", "duplicate-stage", "missing-stage", "trace", "oracle-binary"):
+        stage = next(s for s in receipt["stages"] if s["label"] == "B-named-oracles")
+        stdin = pathlib.Path(stage["prefix"] + ".stdin")
+        # Actually ask Bash and CPython for the name the gate will record.
+        env_bin = self.mcp.ROOT / "oracle-bin"
+        env_bin.mkdir()
+        interpreter = env_bin / "python3"
+        interpreter.symlink_to(os.path.abspath(sys.executable))
+        (env_bin / "child").mkdir()
+        (self.root / "redirect").symlink_to(env_bin / "child")
+        with mock.patch.dict(os.environ, PATH="redirect/.."):
+            self.assertEqual(self.mcp._c031_gate_path(), str(env_bin))
+        split = self.root / ("two" + os.pathsep + "entries") / "child"
+        split.mkdir(parents=True)
+        (self.root / "unrepresentable").symlink_to(split)
+        with mock.patch.dict(os.environ, PATH="unrepresentable/.."):
+            with self.assertRaisesRegex(ValueError, "gate search path"):
+                self.mcp._c031_gate_path()
+        unreachable = self.root / "not-created" / ".." / "other-bin"
+        (self.root / "other-bin").mkdir()
+        (self.root / "other-bin" / "python3").symlink_to(os.path.abspath(sys.executable))
+        search = os.pathsep.join((str(unreachable), "oracle-bin/../oracle-bin", os.environ.get("PATH", "")))
+        with mock.patch.dict(os.environ, PATH=search):
+            observed = subprocess.check_output(
+                ["bash", "-c", 'python3 -B -W error::ResourceWarning -c "import sys; print(sys.executable)"'],
+                cwd=self.root, env=dict(os.environ, PATH=self.mcp._c031_gate_path()),
+                text=True, timeout=15).strip()
+            self.assertEqual(observed, str(interpreter))
+            changed = copy.deepcopy(receipt)
+            for item in changed["stages"]:
+                if item["label"].endswith("-named-oracles"):
+                    item["binary"] = item["command"][0] = observed
+            self.validate_synthetic(changed)
+        for variant in ("no-binary", "different-program", "changed-b", "changed-c", "changed-all", "input"):
+            changed = copy.deepcopy(receipt)
+            named = next(s for s in changed["stages"] if s["label"] == stage["label"])
+            if variant == "no-binary":
+                del named["binary"]
+            elif variant == "different-program":
+                named["command"][0] = "/other/interpreter"
+            elif variant.startswith("changed-"):
+                for item in changed["stages"]:
+                    if item["label"].endswith("-named-oracles"):
+                        if variant in ("changed-all", "changed-" + item["label"][0].lower()):
+                            item["binary"] = item["command"][0] = "/bin/false"
+            else:
+                stdin.write_bytes(b"ignored")
+                named["input"] = self.mcp._c031_fingerprint(stdin)
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, "oracle (command|stdin)"):
+                self.validate_synthetic(changed)
+            stdin.write_bytes(b"")
+        for failure in ("check", "artifact", "selector", "return-selector", "unary-selector", "bitwise-selector", "short-circuit-selector", "identity", "duplicate-stage", "missing-stage", "trace",
+                        "oracle-binary", "oracle-infrastructure", "oracle-cleanup", "oracle-order", "oracle-before-corpus",
+                        "workspace-missing", "workspace-shared", "workspace-alias", "workspace-relative",
+                        "budget", "elapsed", "deadline", "duration-type", "negative-duration", "duration-missing"):
             with self.subTest(failure=failure):
                 changed = copy.deepcopy(receipt)
                 if failure == "check":
@@ -2833,10 +2913,41 @@ class NativeProofTests(unittest.TestCase):
                     changed["stages"] = [x for x in changed["stages"] if x["label"] != "C-native-address-0-execute"]
                 elif failure == "trace":
                     del changed["machine_evidence"]["B"]["profiles"]["1"]
+                elif failure == "oracle-before-corpus":
+                    changed["stages"].insert(0, changed["stages"].pop(-2))
+                elif failure == "oracle-order":
+                    changed["oracles"].reverse()
+                elif failure.startswith("workspace-"):
+                    env = changed["oracles"][1]["environment"]
+                    if failure == "workspace-missing":
+                        del env["TMPDIR"]
+                    elif failure == "workspace-shared":
+                        env["TMPDIR"] = changed["oracles"][0]["environment"]["TMPDIR"]
+                    elif failure == "workspace-alias":
+                        env["TMPDIR"] = "/tmp/../tmp/c031-oracle-B"
+                    else:
+                        env["TMPDIR"] = "c031-oracle-C"
+                elif failure in ("budget", "elapsed", "deadline", "duration-type", "negative-duration", "duration-missing"):
+                    stage = next(s for s in changed["stages"] if s["label"] == "B-named-oracles")
+                    if failure == "budget":
+                        stage["timeout_seconds"] = 2000
+                    elif failure == "duration-missing":
+                        del stage["elapsed_seconds"]
+                    else:
+                        stage["elapsed_seconds"] = {"elapsed": 1201, "deadline": 1200, "duration-type": True,
+                                                    "negative-duration": -1}[failure]
+                elif failure == "oracle-infrastructure":
+                    changed["oracle_errors"] = {"C-workspace": "workspace cleanup failed"}
+                elif failure == "oracle-cleanup":
+                    changed["oracles"][1]["cleanup_error"] = "oracle reap failed"
                 elif failure == "oracle-binary":
                     changed["oracles"][0]["components"]["backend"]["sha256"] = "0" * 64
-                with self.assertRaises((ValueError, KeyError)):
-                    self.validate_synthetic(changed)
+                if failure == "oracle-before-corpus":
+                    with self.assertRaisesRegex(ValueError, "oracle stage order mismatch"):
+                        self.validate_synthetic(changed)
+                else:
+                    with self.assertRaises((ValueError, KeyError)):
+                        self.validate_synthetic(changed)
 
     def test_native_generation_binds_raw_diagnostics_and_streams(self):
         receipt = self.generation_fixture()
@@ -3796,12 +3907,26 @@ class NeverProofTests(unittest.TestCase):
         stage = next(s for s in receipt["stages"] if s["label"] == "B-named-oracles")
         stream = pathlib.Path(stage["prefix"] + ".stderr")
         original = stream.read_bytes()
-        for variant in ("fakePASS", "partialresults", "staleidentity", "A-substitute", "wrong-generation",
+        for forged in (b"0001.000", b"1.00", b"1.0001"):
+            with self.subTest(duration=forged), self.assertRaises(ValueError):
+                self.mcp._c040_unittest_output(original.replace(b"1.000s", forged + b"s"), self.SELECTORS)
+        self.mcp._c040_unittest_output(original, self.SELECTORS, elapsed=0.9995)
+        with self.assertRaises(ValueError):
+            self.mcp._c040_unittest_output(original, self.SELECTORS, elapsed=0.9994)
+        for variant in ("duration", "duplicate-summary", "fakePASS", "partialresults", "staleidentity",
+                        "A-substitute", "wrong-generation",
                         "false-int-status", "false-int-timeout", "missing-C", "extra-component"):
             changed = copy.deepcopy(receipt)
-            if variant in ("fakePASS", "partialresults"):
-                payload = (f"\nRan {len(self.SELECTORS)} tests in 1.0s\n\nOK\n".encode()
-                           if variant == "fakePASS" else original.split(b"\n", 1)[1])
+            if variant in ("duration", "duplicate-summary", "fakePASS", "partialresults"):
+                if variant == "duplicate-summary":
+                    payload = original + original[original.index(b"\n" + b"-" * 70):]
+                elif variant == "duration":
+                    payload = original.replace(b" in 1.000s", b" in 1201.000s")
+                    self.assertNotEqual(payload, original)
+                elif variant == "fakePASS":
+                    payload = f"\nRan {len(self.SELECTORS)} tests in 1.0s\n\nOK\n".encode()
+                else:
+                    payload = original.split(b"\n", 1)[1]
                 stream.write_bytes(payload)
                 next(s for s in changed["stages"] if s["label"] == "B-named-oracles")["stderr"] = self.mcp._c031_fingerprint(stream)
             elif variant == "staleidentity":

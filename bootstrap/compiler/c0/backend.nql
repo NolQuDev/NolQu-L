@@ -570,14 +570,41 @@ fn main() {
 
     # /6 source correspondence: one bounded brace scan ignores both line comments.
     # Table [0x690000,0x790000) stores close+1 indexed by actual opening byte.
+    # At 'u' only, the low byte instead records a possible statement start.
+    # length packs the current ASCII identifier (base 256, sentinel beyond
+    # six bytes), next allows a new statement, kind holds if/while until '{'.
     pos = 0
     count = 0
     ch = 0
+    length = 0
+    next = 0
+    kind = 0
     while ok * (6 <= byte_load(4)) * (pos < got) {
         error = 6
         temp = byte_load(32 + pos)
         active = ch == 0
         byte_store(6820121, ch)
+        ok = ok * ((active * (temp == 34) == 0) + active * (temp == 34) * (12 <= byte_load(4)))
+        # Digits cannot abut a new identifier. Neither 1unsafe nor x1unsafe
+        # starts a word at 'u'. Only complete words can match a keyword.
+        left = (65 <= temp) * (temp <= 90) + (97 <= temp) * (temp <= 122) + (temp == 95)
+        left = active * (left + (48 <= temp) * (temp <= 57))
+        right = (left == 0) * (length != 0)
+        kind = ((kind + right * ((length == 26982) + (length == 512852847717))) != 0) * (active * (temp == 123) == 0)
+        # fn, let, return and else cannot end an expression. Historical
+        # /6..8 still allow and, or and not as ordinary identifiers.
+        index = (length == 26222) + (length == 7103860) + (length == 125780071117422) + (length == 1701606245)
+        index = index + (9 <= byte_load(4)) * ((length == 6385252) + (length == 28530) + (length == 7237492))
+        next = next * (right == 0) + right * (index == 0)
+        byte_store(6881280 + pos * 4, active * (temp == 117) * (length == 0) * next * (kind == 0) * (0 < count))
+        length = left * ((length * 256 + temp) * (length < 1099511627776) + 281474976710656 * (1099511627776 <= length))
+        # Preserve the boundary through trivia, including comments. Only a
+        # closing unescaped quote can end a literal.
+        index = (temp == 35) + (temp == 47) * (byte_load(33 + pos) == 47)
+        index = index + (temp == 9) + (temp == 10) + (temp == 13) + (temp == 32)
+        right = active * (index == 0) * (left == 0)
+        next = next * (right == 0) + right * ((temp == 123) + (temp == 125) + (temp == 59) + (temp == 41))
+        next = (next + (ch == 2) * (temp == 34)) != 0
         left = (byte_load(4) == 13) * active * (temp != 123) * (temp != 125) * (temp != 34) * (temp != 35) * ((temp != 47) + (temp == 47) * (byte_load(33 + pos) != 47))
         index = (6881283 + pos * 4) * left + 8384512 * (left == 0)
         byte_store(index, count + 1)
@@ -611,6 +638,14 @@ fn main() {
     }
     ok = ok * ((byte_load(4) < 6) + (6 <= byte_load(4)) * (count == 0))
     ok = ok * ((byte_load(4) < 12) + (12 <= byte_load(4)) * (ch < 2))
+    # The scan increments pos after consuming each byte, including a failure.
+    active = (ok == 0) * (0 < pos)
+    index = 6819840 * active + 8384512 * (active == 0)
+    start = pos - active
+    byte_store(index, start)
+    byte_store(index + 1, start / 256)
+    byte_store(index + 2, start / 65536)
+    byte_store(index + 3, 0)
 
     # /13 function headers: collect matching END source anchors in kind data.
     pos = 1
@@ -780,7 +815,8 @@ fn main() {
         byte_store(6819840 + 3, (start) / 16777216)
         active = (kind == 45) * (count == 0)
         index = 32 + start
-        temp = (8 <= length) * (byte_load(index) == 117) * (byte_load(index + 1) == 110) * (byte_load(index + 2) == 115)
+        temp = (8 <= length) * (byte_load(6881280 + start * 4) == 1)
+        temp = temp * (byte_load(index) == 117) * (byte_load(index + 1) == 110) * (byte_load(index + 2) == 115)
         temp = temp * (byte_load(index + 3) == 97) * (byte_load(index + 4) == 102) * (byte_load(index + 5) == 101)
         ok = ok * ((active == 0) + active * temp)
         next = (start + 6) * active + next * (active == 0)

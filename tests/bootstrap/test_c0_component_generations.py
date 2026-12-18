@@ -1,6 +1,7 @@
 """Actual component generations; canonical executables supply all compiler bytes."""
 
-from contextlib import contextmanager
+from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -154,7 +156,7 @@ class Evidence:
             self.unchanged()
             self.read_artifact(binary)
 
-    def observed(self, label, binary, data, result, elapsed, timeout):
+    def observed(self, label, binary, data, result, elapsed, timeout, *, timed_out=False):
         prefix = self.path / f"{len(self.receipt['stages']):03d}-{label}"
         output, error_output = result.stdout or b"", result.stderr or b""
         for suffix, content in (("stdin", data), ("stdout", output), ("stderr", error_output)):
@@ -164,7 +166,7 @@ class Evidence:
                 result, subprocess.CompletedProcess) else list(result.cmd),
             binary=str(binary), input=fingerprint(data), stdout=fingerprint(output),
             stderr=fingerprint(error_output), returncode=getattr(result, "returncode", None),
-            timed_out=isinstance(result, subprocess.TimeoutExpired),
+            timed_out=timed_out or isinstance(result, subprocess.TimeoutExpired),
             timeout_seconds=timeout, elapsed_seconds=elapsed, prefix=str(prefix)))
         self.save()
 
@@ -213,6 +215,154 @@ class Evidence:
             self.save()
 
 
+ORACLE_SECONDS = 1200
+ORACLE_DRAIN_SECONDS = 5
+
+
+@contextmanager
+def oracle_signals():
+    """Defer termination while workers own live groups and evidence is saved."""
+    received = []
+
+    def record(signum, frame):
+        if not received:
+            received.append(signum)
+
+    with ExitStack() as restore:
+        for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            previous = signal.signal(signum, record)
+            restore.callback(signal.signal, signum, previous)
+        yield received
+    if received:
+        raise KeyboardInterrupt(f"generation oracle interrupted by signal {received[0]}")
+
+
+def oracle_output(previous, out, err):
+    # communicate() snapshots are cumulative, not deltas. A later timeout
+    # in wait() can omit either stream even after bytes were collected.
+    return max(previous[0], out or b"", key=len), max(previous[1], err or b"", key=len)
+
+
+def finish_oracle(process, problems, previous=(b"", b"")):
+    """Bound signal, drain and reap failures without Popen's implicit wait."""
+    # Only this worker may signal its own session before the leader is reaped.
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except OSError as error:
+            problems.append(f"oracle group signal failed: {error}")
+            try:
+                process.kill()
+            except OSError as fallback:
+                problems.append(f"oracle child signal failed: {fallback}")
+    try:
+        return oracle_output(previous, *process.communicate(timeout=ORACLE_DRAIN_SECONDS))
+    except subprocess.TimeoutExpired as partial:
+        # An external process can keep a pipe open even after the leader exits.
+        out, err = oracle_output(previous, partial.stdout, partial.stderr)
+        problems.append("oracle pipe drain timed out")
+    except (OSError, ValueError) as error:
+        out, err = previous
+        problems.append(f"oracle pipe drain failed: {error}")
+    if process.returncode is None:
+        try:
+            process.wait(timeout=ORACLE_DRAIN_SECONDS)
+        except (subprocess.TimeoutExpired, OSError) as error:
+            problems.append(f"oracle reap failed: {error}")
+    # A timeout in communicate's final wait can omit data already buffered
+    # from two closed pipes. Recover that data once the owner reaps the child.
+    if process.returncode is not None and process.stdout.closed and process.stderr.closed:
+        try:
+            out, err = oracle_output((out, err), *process.communicate(timeout=0))
+        except subprocess.TimeoutExpired as partial:
+            out, err = oracle_output((out, err), partial.stdout, partial.stderr)
+        except (OSError, ValueError) as error:
+            problems.append(f"oracle buffered read failed: {error}")
+    return out, err
+
+
+def collect_oracle(process, started, cancelled, signals):
+    deadline = started + ORACLE_SECONDS
+    previous = b"", b""
+    problems = []
+    while not cancelled.is_set() and not signals:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            out, err = oracle_output(previous, *process.communicate(timeout=min(0.2, remaining)))
+        except subprocess.TimeoutExpired as partial:
+            previous = oracle_output(previous, partial.stdout, partial.stderr)
+            continue
+        except (OSError, ValueError) as error:
+            problems.append(f"oracle communication failed: {error}")
+            break
+        now = time.monotonic()
+        return subprocess.CompletedProcess(process.args, process.returncode, out, err), \
+            now - started, now >= deadline, problems
+
+    timed_out = time.monotonic() >= deadline
+    out, err = finish_oracle(process, problems, previous)
+    return subprocess.CompletedProcess(process.args, process.returncode, out, err), \
+        time.monotonic() - started, timed_out, problems
+
+
+def execute_oracle(command, environment, cancelled, signals):
+    """One owner for launch, deadline, pipe drainage and termination."""
+    try:
+        started = time.monotonic()
+        if signals or cancelled.is_set():
+            raise CancelledError("oracle cancelled before launch")
+        child = subprocess.Popen(command, cwd=ROOT, env=environment, start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        problems = []
+        try:
+            result, elapsed, timed_out, problems = collect_oracle(child, started, cancelled, signals)
+        except BaseException:
+            cancelled.set()
+            finish_oracle(child, problems)
+            raise
+        finally:
+            for stream in (child.stdout, child.stderr):
+                try:
+                    stream.close()
+                except OSError as error:
+                    problems.append(f"oracle pipe close failed: {error}")
+        return result, elapsed, timed_out, " / ".join(problems) or None
+    except BaseException:
+        cancelled.set()
+        raise
+
+
+def supervise_oracles(command, environments, signals):
+    cancelled = threading.Event()
+    results, errors = {}, {}
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        try:
+            jobs = {}
+            for generation, env in environments.items():
+                try:
+                    jobs[generation] = workers.submit(execute_oracle, command, {**os.environ, **env},
+                                                      cancelled, signals)
+                except Exception as error:
+                    cancelled.set()
+                    errors[generation] = error
+                    break
+            # Periodically return to Python to run pending signal handlers.
+            while wait(jobs.values(), timeout=0.2).not_done:
+                pass
+            for generation, job in jobs.items():
+                try:
+                    results[generation] = job.result()
+                except Exception as error:
+                    errors[generation] = error
+        finally:
+            cancelled.set()
+    return results, errors
+
+
 class GenerationCase(unittest.TestCase):
     def setUp(self):
         self.binaries = dict(
@@ -256,66 +406,102 @@ class GenerationCase(unittest.TestCase):
         self.assertEqual(result.stderr, b"")
         return self.executable(label, result.stdout)
 
-    def run_generation_oracles(self, generation, pair):
-        self.assertIn(generation, ("B", "C"), "invalid oracle generation")
-        self.assertEqual(set(pair), {"frontend", "backend"}, "incomplete oracle generation pair")
-        for component, path in pair.items():
-            self.assertEqual(Path(path).name, generation + "-" + component,
-                             "oracle executable does not match its generation")
-        self.evidence.unchanged()
-        identities = {name: dict(path=str(path), **fingerprint(self.evidence.read_artifact(path)))
-                      for name, path in pair.items()}
+    def run_generation_oracles(self, pairs):
+        """Start both independent suites after B/C comparison and all corpora."""
+        self.assertEqual(set(pairs), {"B", "C"}, "incomplete oracle generations")
+        for generation, pair in pairs.items():
+            self.assertEqual(set(pair), {"frontend", "backend"}, "incomplete oracle generation pair")
+            for component, path in pair.items():
+                self.assertEqual(Path(path).name, generation + "-" + component,
+                                 "oracle executable does not match its generation")
         command = [sys.executable, "-B", "-W", "error::ResourceWarning", "-m", "unittest", "-v",
                    *GENERATION_ORACLES]
-        started = time.monotonic()
-        timed_out = False
-        native_directory = self.evidence.path / (generation + "-native-machine")
-        self.assertFalse(native_directory.exists())
-        with tempfile.TemporaryDirectory(prefix="c031-oracle-") as directory:
-            environment = {**os.environ, "PYTHONPATH": str(ROOT / "tests/bootstrap"),
-                           "TMPDIR": directory, "C0_FRONTEND": str(pair["frontend"]),
-                           "C0_BACKEND": str(pair["backend"]),
-                           "C032_NATIVE_EVIDENCE_DIR": str(native_directory)}
-            with subprocess.Popen(command, cwd=ROOT, env=environment, start_new_session=True,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        components, environments = {}, {}
+        errors, failures = {}, {}
+
+        def cleanup(generation, directory):
+            try:
+                directory.cleanup()
+            except Exception as error:
+                errors[generation + "-workspace"] = error
+
+        with oracle_signals() as signals:
+            with ExitStack() as stack:
+                for generation in ("B", "C"):
+                    pair = pairs[generation]
+                    self.evidence.unchanged()
+                    components[generation] = {
+                        name: dict(path=str(path), **fingerprint(self.evidence.read_artifact(path)))
+                        for name, path in pair.items()}
+                    native = self.evidence.path / (generation + "-native-machine")
+                    self.assertFalse(native.exists() or native.is_symlink())
+                    temporary = tempfile.TemporaryDirectory(prefix="c031-oracle-")
+                    stack.callback(cleanup, generation, temporary)
+                    environments[generation] = dict(
+                        PYTHONPATH=str(ROOT / "tests/bootstrap"), TMPDIR=temporary.name,
+                        C0_FRONTEND=str(pair["frontend"]), C0_BACKEND=str(pair["backend"]),
+                        C032_NATIVE_EVIDENCE_DIR=str(native))
+                results, launch_errors = supervise_oracles(command, environments, signals)
+                errors.update(launch_errors)
+
+            # Save each available transcript even if a sibling or cleanup failed.
+            for generation, (result, elapsed, timed_out, cleanup_error) in results.items():
                 try:
-                    output, error = process.communicate(timeout=1200)
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    output, error = process.communicate()
-                finally:
-                    if process.poll() is None:
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        process.communicate(timeout=5)
-            result = subprocess.CompletedProcess(command, process.returncode, output, error)
-        self.evidence.observed(generation + "-named-oracles", sys.executable, b"", result,
-                               time.monotonic() - started, 1200)
-        self.evidence.receipt["stages"][-1]["timed_out"] = timed_out
-        self.evidence.receipt.setdefault("oracles", []).append(dict(
-            generation=generation, components=identities, selectors=list(GENERATION_ORACLES),
-            environment={key: environment[key] for key in ("C0_FRONTEND", "C0_BACKEND", "PYTHONPATH", "TMPDIR", "C032_NATIVE_EVIDENCE_DIR")},
-            returncode=result.returncode, timed_out=timed_out,
-            child_reaped=process.poll() is not None, temporary_removed=not Path(directory).exists()))
-        self.evidence.save()
-        self.evidence.unchanged()
-        for path in pair.values():
-            self.evidence.read_artifact(path)
-        self.assertFalse(timed_out, "generation oracle timed out")
+                    self.evidence.observed(generation + "-named-oracles", sys.executable,
+                                           b"", result, elapsed, ORACLE_SECONDS, timed_out=timed_out)
+                    record = dict(generation=generation, components=components[generation],
+                                  selectors=list(GENERATION_ORACLES), environment=environments[generation],
+                                  returncode=result.returncode, timed_out=timed_out,
+                                  child_reaped=result.returncode is not None,
+                                  temporary_removed=not os.path.lexists(environments[generation]["TMPDIR"]))
+                    if cleanup_error:
+                        record["cleanup_error"] = cleanup_error
+                    self.evidence.receipt.setdefault("oracles", []).append(record)
+                    self.evidence.save()
+                except Exception as error:
+                    errors[generation + "-record"] = error
+
+            for generation, (result, elapsed, timed_out, cleanup_error) in results.items():
+                try:
+                    with self.evidence.checked(generation + "-named-oracles"):
+                        self.evidence.unchanged()
+                        for name, path in pairs[generation].items():
+                            current = fingerprint(self.evidence.read_artifact(path))
+                            self.assertEqual(dict(path=str(path), **current), components[generation][name])
+                        self.assertIsNotNone(result.returncode)
+                        self.assertFalse(timed_out, "generation oracle timed out")
+                        self.assertIsNone(cleanup_error)
+                        self.assertTrue(0 < elapsed < ORACLE_SECONDS, "invalid oracle duration")
+                        self.validate_generation_oracle(generation, result, elapsed)
+                        self.assertFalse(os.path.lexists(environments[generation]["TMPDIR"]))
+                except Exception as error:
+                    failures[generation] = error
+            if errors:
+                self.evidence.receipt["oracle_errors"] = {key: str(error) for key, error in errors.items()}
+                self.evidence.save()
+
+        # Infrastructure errors must prevent promotion even if all completed
+        # checks passed. Report the cause before any derivative cancellation.
+        if errors:
+            raise min(errors.values(), key=lambda error: isinstance(error, CancelledError))
+        self.assertEqual(set(results), {"B", "C"})
+        for generation, failure in failures.items():
+            with self.subTest(generation=generation, corpus="named-oracles"):
+                raise failure
+        return not failures
+
+    def validate_generation_oracle(self, generation, result, elapsed):
+        native_directory = self.evidence.path / (generation + "-native-machine")
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
         self.assertEqual(result.stdout, b"")
-        self.assertRegex(result.stderr, rb"\nRan " + str(len(GENERATION_ORACLES)).encode()
-                         + rb" tests in [0-9.]+s\n\nOK\n$", "missing complete, skip-free oracle result")
-        methods = re.findall(rb"(?m)^([^\s()]+) \(([^()\r\n]+)\) \.\.\. ([^\r\n]+)$", result.stderr)
-        self.assertEqual(methods, [(selector.rsplit(".", 1)[1].encode(), selector.encode(), b"ok")
-                                   for selector in GENERATION_ORACLES],
-                         "missing, duplicate, replaced or failed named oracle results")
+        # unittest reports elapsed seconds rounded to three decimal places.
+        rows = b"".join(f"{s.rsplit('.', 1)[1]} ({s}) ... ok\n".encode()
+                        for s in GENERATION_ORACLES)
+        footer = (b"\n" + b"-" * 70 + b"\nRan " + str(len(GENERATION_ORACLES)).encode()
+                  + rb" tests in ((?:0|[1-9][0-9]*)\.[0-9]{3})s\n\nOK\n")
+        summary = re.fullmatch(footer, result.stderr[len(rows):])
+        self.assertTrue(result.stderr.startswith(rows) and summary, "invalid named oracle result or summary")
+        self.assertLessEqual(float(summary[1]), elapsed + 0.0005, "oracle duration exceeds elapsed time")
 
         # Machine artifacts are evidence from the actual named runtime tests,
         # outside their disposable program/fixture directory. Preserve canonical
@@ -561,10 +747,8 @@ class ComponentGenerationTests(GenerationCase):
         for generation in ("A1", "B", "C"):
             self.corpus(generation, generations[generation])
             self.native_corpus(generation, generations[generation])
-        for generation in ("B", "C"):
-            with self.subTest(generation=generation, corpus="named-oracles"), self.evidence.checked(generation + "-named-oracles"):
-                self.run_generation_oracles(generation, generations[generation])
-        if all(check["passed"] for check in self.evidence.receipt["checks"]):
+        verified = self.run_generation_oracles({g: generations[g] for g in ("B", "C")})
+        if verified and all(check["passed"] for check in self.evidence.receipt["checks"]):
             self.evidence.unchanged()
             for artifact in self.evidence.receipt["artifacts"].values():
                 self.assertEqual(fingerprint(Path(artifact["path"]).read_bytes()),
