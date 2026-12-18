@@ -19,6 +19,9 @@ import time
 from collections import deque
 from typing import Any
 
+# Supervisors can switch to a project directory before exec. Keep the
+# interpreter name from server startup, including any venv symlink.
+_SUPERVISOR_PYTHON = str(pathlib.Path.cwd() / sys.executable)
 mcp = FastMCP("nolqu-l-compiler-tools")
 
 # ---------------------------------------------------------------------------
@@ -501,7 +504,7 @@ def _run_process(
         try:
             _acquire_process_supervisor(
                 process,
-                [sys.executable, '-I', '-S', '-c', _process_supervisor_source(),
+                [_SUPERVISOR_PYTHON, '-I', '-S', '-c', _process_supervisor_source(),
                  str(status_file.fileno()), str(timeout), *cmd],
                 cwd=cwd, env=env, start_new_session=True,
                 stdin=subprocess.DEVNULL if stdin is None else subprocess.PIPE,
@@ -3857,7 +3860,7 @@ def bootstrap_diff(stage_a: str, stage_b: str) -> dict[str, Any]:
 
 _C031_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("c031_probe", default=None)
 _C031_PROBE_SECONDS = 3000.0
-_C031_TEST_SHA256 = "a1043b5caf32f156e5491f5b96c0bee7e5743742825d5d31fd646c3201b51c0c"
+_C031_TEST_SHA256 = "7a0303d98f9c4b6c6db77c679a61b9750c3363e10a87db33316f7d1c0111ea46"
 _C031_GATE_SHA256 = "ef4abdf73a33c1af627a047751cafd1f9e362c54ece95b65fb89e0d9121239c6"
 _C031_LOADED_SHA256 = _sha256(pathlib.Path(__file__))
 _C031_FLAGS = ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
@@ -4135,14 +4138,16 @@ def _c040_never_methods() -> dict[str, tuple[str, ...]]:
     return result
 
 
-def _c040_unittest_output(output: bytes, selectors: tuple[str, ...]) -> None:
-    """Require each named success as well as the complete skip-free summary."""
-    summary = rb"\nRan " + str(len(selectors)).encode() + rb" tests? in [0-9.]+s\n\nOK\n$"
-    methods = re.findall(rb"(?m)^([^\s()]+) \(([^()\r\n]+)\) \.\.\. ([^\r\n]+)$", output)
-    expected = [(selector.rsplit(".", 1)[1].encode(), selector.encode(), b"ok") for selector in selectors]
-    if (methods != expected or re.search(summary, output) is None
-            or re.search(rb"(?im)^SKIP\b|\bskipped=|\.\.\. skipped ", output)):
+def _c040_unittest_output(output: bytes, selectors: tuple[str, ...], *, elapsed: float | None = None) -> None:
+    """Require exactly one ordered report within the observed time, if timed."""
+    rows = b"".join(f"{s.rsplit('.', 1)[1]} ({s}) ... ok\n".encode() for s in selectors)
+    footer = (b"\n" + b"-" * 70 + b"\nRan " + str(len(selectors)).encode()
+              + rb" tests in ((?:0|[1-9][0-9]*)\.[0-9]{3})s\n\nOK\n")
+    summary = re.fullmatch(footer, output[len(rows):])
+    if not output.startswith(rows) or not summary:
         raise ValueError("incomplete, replaced, duplicate or failed named unittest results")
+    if elapsed is not None and float(summary[1]) > elapsed + 0.0005:
+        raise ValueError("named unittest duration exceeds the observed elapsed time")
 
 
 def _c037_generation_oracles() -> tuple[str, ...]:
@@ -4416,7 +4421,7 @@ def _c031_command(command: list[str], directory: pathlib.Path, timeout: float,
     directory.mkdir()
     started = time.monotonic()
     with (directory / "supervisor.stderr").open("wb") as diagnostic:
-        with subprocess.Popen([sys.executable, "-B", "-c", _C031_SUPERVISOR,
+        with subprocess.Popen([_SUPERVISOR_PYTHON, "-B", "-c", _C031_SUPERVISOR,
                                str(directory), str(max(0.001, timeout)), json.dumps(command)],
                               cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=diagnostic,
                               start_new_session=True) as process:
@@ -4619,6 +4624,30 @@ def _c031_archive_native(consumed: dict[str, Any], archive: pathlib.Path) -> dic
     return retained
 
 
+def _c031_gate_path() -> str:
+    # The gate runs from ROOT. CPython can report a relative sys.executable
+    # or collapse ".." before searching PATH. Give Bash and Python the same
+    # absolute search directories without turning a missing path into a hit.
+    entries = []
+    for entry in os.get_exec_path():
+        directory = ROOT / entry
+        if ".." in directory.parts:
+            if not directory.is_dir():
+                continue
+            normalized = pathlib.Path(os.path.abspath(directory))
+            if normalized.is_dir() and directory.samefile(normalized):
+                directory = normalized
+            else:
+                # A symlink before ".." changes which parent is reached.
+                directory = directory.resolve(strict=True)
+        if os.pathsep in str(directory):
+            raise ValueError("unrepresentable directory in gate search path")
+        entries.append(str(directory))
+    if not entries:
+        raise ValueError("empty gate search path")
+    return os.pathsep.join(entries)
+
+
 def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str, Any]:
     def require(condition, message):
         if not condition:
@@ -4629,6 +4658,7 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
     receipt_path = _c031_evidence_path(str(receipts[0]), directory)
     receipt = _c031_json(receipt_path)
     require(receipt["component_generations_verified"] is True, "incomplete component generations")
+    require("oracle_errors" not in receipt, "generation oracle infrastructure failure")
     require(receipt["rejections"] == [] and "blocker" not in receipt, "generation rejection or blocker")
     require(receipt["cwd"] == str(ROOT), "generation root mismatch")
     script = pathlib.Path(receipt["argv"][0])
@@ -4658,6 +4688,35 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
     checks = _c031_records(receipt["checks"], required_checks)
     require(all(item["passed"] is True and "error" not in item for item in checks.values()), "failed corpus check")
     stages = _c031_records(receipt["stages"], set(required_stages))
+    # Reject contradictory launch metadata before reading the artifact set.
+    oracles = _c031_records(receipt["oracles"], {"B", "C"}, "generation")
+    require(list(oracles) == ["B", "C"], "generation oracle order mismatch")
+    workspaces = []
+    for oracle in oracles.values():
+        # Compare lexical names only. These directories have been removed.
+        raw = oracle["environment"].get("TMPDIR")
+        require(isinstance(raw, str) and "\x00" not in raw, "missing oracle workspace")
+        workspace = pathlib.PurePosixPath(raw)
+        require(workspace.root == "/" and str(workspace) == raw and ".." not in workspace.parts
+                and workspace.name.startswith("c031-oracle-") and workspace.name != "c031-oracle-",
+                "invalid oracle workspace")
+        workspaces.append(workspace)
+    require(workspaces[0].parent == workspaces[1].parent and workspaces[0] != workspaces[1],
+            "generation oracles require distinct sibling workspaces")
+    if "B-named-oracles" in stages:
+        require(list(stages)[-2:] == ["B-named-oracles", "C-named-oracles"], "oracle stage order mismatch")
+        # The capacity gate starts python3 via PATH from ROOT. The MCP host
+        # itself can run in a different virtual environment.
+        interpreter = shutil.which("python3", path=_c031_gate_path())
+        require(interpreter is not None, "missing oracle command interpreter")
+        for label in ("B-named-oracles", "C-named-oracles"):
+            stage = stages[label]
+            require(stage.get("binary") == interpreter, "oracle command interpreter mismatch")
+            seconds = stage.get("timeout_seconds")
+            elapsed = stage.get("elapsed_seconds")
+            require(type(seconds) is int and seconds == 1200 and type(elapsed) in (int, float)
+                    and 0 < elapsed < seconds, "generation oracle deadline mismatch")
+
     artifacts = receipt["artifacts"]
     require(set(artifacts) == required_artifacts, "incomplete generation artifact set")
     for label, item in artifacts.items():
@@ -4690,11 +4749,11 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
         require(artifacts["predecessor-" + component]["sha256"] == predecessors["artifacts"][name],
                 "predecessor identity mismatch")
     selectors = _c037_generation_oracles()
-    oracles = _c031_records(receipt["oracles"], {"B", "C"}, "generation")
     for generation, oracle in oracles.items():
         require(oracle["selectors"] == list(selectors) and type(oracle["returncode"]) is int
                 and oracle["returncode"] == 0 and oracle["timed_out"] is False
-                and oracle["child_reaped"] is True and oracle["temporary_removed"] is True,
+                and oracle["child_reaped"] is True and oracle["temporary_removed"] is True
+                and "cleanup_error" not in oracle,
                 "incomplete generation oracles")
         require(set(oracle["components"]) == {"frontend", "backend"}, "incomplete oracle component pair")
         for component in ("frontend", "backend"):
@@ -4725,9 +4784,13 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
             require(stage["stdout"] == empty == stage["stderr"] and "--compiler-profile" in stage["command"], "invalid B0 build receipt")
             require(stage["binary"] == str(ROOT / "bootstrap/compiler/b0/x86_64-linux/b0.seed"), "B0 producer mismatch")
         elif label.endswith("-named-oracles"):
-            require(stage["command"][1:] == ["-B", "-W", "error::ResourceWarning", "-m", "unittest", "-v", *selectors], "oracle command mismatch")
+            binary = stage.get("binary")
+            require(isinstance(binary, str) and "\0" not in binary and pathlib.Path(binary).is_absolute()
+                    and stage["command"] == [binary, "-B", "-W", "error::ResourceWarning",
+                                             "-m", "unittest", "-v", *selectors], "oracle command mismatch")
+            require(stage["input"] == empty, "unexpected oracle stdin")
             require(stage["stdout"] == empty, "unexpected oracle stdout")
-            _c040_unittest_output(streams["stderr"].read_bytes(), selectors)
+            _c040_unittest_output(streams["stderr"].read_bytes(), selectors, elapsed=stage["elapsed_seconds"])
         elif label.endswith(("-frontend", "-backend")):
             emitted = label[:-9] + "-nqaf" if label.endswith("-frontend") else label[:-8]
             require(stage["stdout"] == artifact(emitted) and stage["stderr"] == empty, "producer output/artifact mismatch")
@@ -4802,7 +4865,8 @@ def _c031_proof() -> dict[str, Any]:
             proof["input_identities"] = before
             parent = ROOT / ".nolqu-mcp/tmp"
             parent.mkdir(parents=True, exist_ok=True)
-            environment = dict(os.environ, ROOT_DIR=str(ROOT), PYTHONDONTWRITEBYTECODE="1")
+            environment = dict(os.environ, ROOT_DIR=str(ROOT), PYTHONDONTWRITEBYTECODE="1",
+                               PATH=_c031_gate_path())
             for variable in ("B0_COMPILER", "C0_FRONTEND", "C0_BACKEND", "C031_WORK", "TMP_DIR", "C032_NATIVE_EVIDENCE_DIR"):
                 environment.pop(variable, None)
             with tempfile.TemporaryDirectory(prefix="c031-", dir=parent) as temporary:
