@@ -452,6 +452,8 @@ class AlphaReleaseTests(unittest.TestCase):
     def test_zip_rejects_private_duplicate_and_escaping_tar_members(self):
         m = self.module()
         for names in [('root/AGENTS.md',), ('root/../escape',),
+                      ('root/NOLQU-L-LONG-TERM.md',), ('root/NOLQU-L-MODUL-EXAMPLE.md',),
+                      ('root/docs/project/DEVELOPMENT_CHECKPOINT.md',),
                       ('root/a', 'root/a'), ('root/a', 'other/b')]:
             source = io.BytesIO()
             with tarfile.open(fileobj=source, mode='w:gz') as archive:

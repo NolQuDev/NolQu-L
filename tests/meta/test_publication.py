@@ -28,6 +28,12 @@ class PublicationTests(unittest.TestCase):
             "NOLQU_MAJOR_PRIVATE.md", "subproject/.codex/config.toml",
             "subproject/.superpowers/session.json", "nested/.agents/skills/a/SKILL.md",
             "docs/project/C032_SESSION_REPORT.md", "NATIVE_HANDOFF.md",
+            "NOLQU-L-LONG-TERM.md", "NOLQU-L-MODUL-EXAMPLE.md",
+            "drafts/NolQu-L-Long-Term.MD", "notes/nolqu-l-modul-example.md",
+            "docs/project/DEVELOPMENT_CHECKPOINT.md",
+            r"docs\project\DEVELOPMENT_CHECKPOINT.md", r"notes\NOLQU-L-LONG-TERM.md",
+            r"legacy\NOLQU-L-MODUL-EXAMPLE.md", r"docs\README.md",
+            "C:/docs/README.md", "docs/README.md:stream",
             "Guildline/GUILDLINEFORNOLQU.md", ".agents/skills/helper/SKILL.md",
             ".codex/config.toml", ".claude/settings.json", ".cursor/rules.md",
             ".superpowers/sdd/report.json", ".venv-native/bin/python",
@@ -49,6 +55,37 @@ class PublicationTests(unittest.TestCase):
                      "tests/meta/test_publication.py", ".github/workflows/linux-qualification.yml"):
             with self.subTest(path=path):
                 self.assertIsNone(policy.blocked_reason(path))
+
+    def test_private_work_records_are_ignored_and_rejected_when_selected(self):
+        private = ["NOLQU-L-LONG-TERM.md", "NOLQU-L-MODUL-EXAMPLE.md",
+                   "nested/NOLQU-L-LONG-TERM.md", "nested/NOLQU-L-MODUL-EXAMPLE.md",
+                   "docs/project/DEVELOPMENT_CHECKPOINT.md"]
+        public = ["docs/project/STATE_OF_PROJECT.md", "docs/project/ROADMAP.md",
+                  "docs/project/VALIDATION.md", "bootstrap/compiler/c0/NEVER.md"]
+        with tempfile.TemporaryDirectory(prefix="publication-work-") as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            (root / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+            selected = public + private
+            for name in selected:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text("fixture\n")
+            ignored = subprocess.run(["git", "check-ignore", "--no-index", "--", *selected],
+                                     cwd=root, capture_output=True, text=True, timeout=10)
+            with self.subTest(source="ignore"):
+                self.assertEqual(ignored.stdout.splitlines(), private, ignored.stderr)
+            subprocess.run(["git", "add", "-f", "--", *selected], cwd=root, check=True)
+            manifest = root / "selection.json"
+            manifest.write_text(json.dumps({"files": [{"path": name} for name in selected]}))
+            for source, target in (("--root", root), ("--manifest", manifest)):
+                result = subprocess.run([sys.executable, str(SCRIPT), source, str(target)],
+                                        capture_output=True, timeout=10)
+                with self.subTest(source=source):
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    report = json.loads(result.stdout)
+                    self.assertFalse(report["passed"])
+                    self.assertEqual(report["files_checked"], len(selected))
+                    self.assertCountEqual([item["path"] for item in report["blocked"]], private)
 
     def test_tracked_private_file_fails_even_when_gitignored(self):
         with tempfile.TemporaryDirectory(prefix="publication-control-") as directory:

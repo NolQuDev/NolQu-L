@@ -14,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def blocked_reason(path):
     if not isinstance(path, str) or not path:
         return "invalid source path"
+    if "\\" in path or ":" in path:
+        return "backslashes and colons are not portable source paths"
     relative = PurePosixPath(path)
     if not relative.parts or relative.is_absolute() or ".." in relative.parts or relative.as_posix() != path:
         return "source path must be normalized and relative"
@@ -25,8 +27,10 @@ def blocked_reason(path):
         return "private local state or agent instructions"
     if "__pycache__" in parts or name.endswith((".pyc", ".pyo")):
         return "generated Python cache"
-    if name in {"agents.md", "native_handoff.md"}:
+    if name in {"agents.md", "native_handoff.md", "development_checkpoint.md"}:
         return "internal agent or handoff notes"
+    if name == "nolqu-l-long-term.md" or fnmatch.fnmatchcase(name, "nolqu-l-modul-*.md"):
+        return "private development instructions"
     if name.startswith("nolqu_major") or (len(parts) == 1 and name.endswith(".docx")):
         return "internal master prompt or concept attachment"
     if parts[:2] == ("docs", "superpowers"):

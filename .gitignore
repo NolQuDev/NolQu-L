@@ -22,6 +22,9 @@ NATIVE_HANDOFF.md
 
 # Internal design inputs and agent work records are retained only locally.
 /NOLQU_MAJOR*.md
+NOLQU-L-LONG-TERM.md
+NOLQU-L-MODUL-*.md
+DEVELOPMENT_CHECKPOINT.md
 /*.docx
 /.agents/
 /Guildline/

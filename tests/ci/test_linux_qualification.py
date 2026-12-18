@@ -46,6 +46,18 @@ class LinuxCiTests(unittest.TestCase):
             self.assertNotIn("continue-on-error", step)
         self.assertTrue(any("linux_qualification.py" in step.get("run", "") for step in steps))
 
+    def test_host_dependencies_use_reviewed_sdk_and_check_resolution(self):
+        job = self.workflow()["jobs"]["linux-qualification"]
+        install, = [step["run"] for step in job["steps"]
+                    if " -m pip install " in step.get("run", "")]
+        commands = [line.strip() for line in install.splitlines()]
+        setup, = [line for line in commands if " -m pip install " in line]
+        python = '"$RUNNER_TEMP/nolqu-l-venv/bin/python"'
+        self.assertEqual(setup, python + " -m pip install 'mcp==1.30.0' 'PyYAML==6.0.3'")
+        self.assertIn('python3 -m venv "$RUNNER_TEMP/nolqu-l-venv"',
+                      commands[:commands.index(setup)])
+        self.assertIn(python + " -m pip check", commands[commands.index(setup) + 1:])
+
     def test_required_gate_commands_include_real_alias_and_regression_tests(self):
         module = self.module()
         gates = dict(module.GATES)
