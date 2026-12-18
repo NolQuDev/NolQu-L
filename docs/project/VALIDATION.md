@@ -30,6 +30,21 @@ header/oracle matrices require additional execution time. This host budget
 retains every required check and existing per-command resource limit;
 reaching the deadline still fails qualification.
 
+### Native Termux bundle history
+
+Both snapshots below passed 15 checks on native ARM64 Termux using QEMU
+for the x86_64 Linux target. Each run matched 48 defined programs per
+runtime profile and detected both incorrect-result controls. These results
+apply only to the listed bundle manifests. See the [verification steps](../releases/1.0.0-alpha.2.md#downloads-and-verification)
+for a downloaded bundle.
+
+| Source revision | SHA-256 of `manifest.json` |
+| --- | --- |
+| `6070b931ad5a759adbcc156d79236cb9a088a92a` | `586c6a271c317b14d506ade30a745c6a72cb913d6fe70063af9f45ed3487b9a3` |
+| `4160219568561c36cb4d4150ada873cc03026fc4` | `206c81eb113226131e27200fd40a443a59d27db42cc7582eba1c8510fcf9b2ef` |
+
+### Earlier C0.40 compile-time measurements
+
 Six balanced Native/QEMU samples per version, after two warmups, retain identical
 AST/ELF bytes on three unchanged C0.39 workloads. For the91,370-byte frontend
 source, median supervised pipeline time changes2.545 ->2.676 seconds and waited

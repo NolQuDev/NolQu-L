@@ -707,8 +707,29 @@ class NeverTests(unittest.TestCase):
                   b'let c=(!0 or !tap(1)) or halt() return a+2*b+4*c}')
         result = self.execute(self.compile(nested, profile))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (5, b'TT', b''))
+
+        # Arguments run before the call. Only the RHS inside a logical
+        # expression can be skipped by its left operand.
+        eager = (b'fn ready(busy,failed){return !busy and !failed}'
+                 b'fn main(){return ready(1,write("T")) + (!1 and !write("X"))}')
+        result = self.execute(self.compile(eager, profile))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'T', b''))
         self.depth_fault(b'fn h()->!{h()}fn main(){return !0 and !h()}', profile)
         self.reject(b'fn main(){return !0 or !"bad"}', b'C0B-012', profile)
+
+        # Swap the two literal owners. Both references still point back
+        # and every child has one owner, but NOT now skips its operand.
+        source = b'fn main(){return 1 and !0}'
+        wire = bytearray(self.source_wire(source, profile))
+        _, nodes = decode_nqaf(wire)
+        self.assertEqual([(n[0], n[4], n[5]) for n in nodes[3:5]],
+                         [(54, 3, 0), (52, 2, 4)])
+        first = 32 + len(source)
+        struct.pack_into('<I', wire, first + 3*32 + 12, 2)
+        struct.pack_into('<I', wire, first + 4*32 + 12, 3)
+        rejected = run_native(self.backend, bytes(wire))
+        self.assertEqual((rejected.returncode, rejected.stdout), (1, b''))
+        self.assertTrue(rejected.stderr.startswith(b'input:1:24: error[C0B-002]:'))
 
     def check_literal_if_flow(self, profile):
         programs = (

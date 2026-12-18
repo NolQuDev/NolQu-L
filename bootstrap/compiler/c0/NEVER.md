@@ -344,7 +344,10 @@ These are static sizes.
 ### Negation in conditions and logical expressions
 
 In NQAF/13 the following functions test their arguments at full width.
-The second function skips `failed` when `busy` is nonzero.
+When `busy` is nonzero, `ready` skips testing its `failed` parameter.
+The caller has already evaluated both arguments. For example,
+`ready(1, write("T"))` writes `T` and returns 0. The expression
+`!1 and !write("T")` returns 0 without writing anything.
 
 ```text
 fn choose(x){if !x{return 7}return 9}
@@ -404,7 +407,7 @@ native authority and false artifact/proof promotion.
 | NB09 a literal IF contributes only reachable outcomes while both arms retain their semantic obligations | `test_flow_summaries_include_conditional_divergence`, `test_unreachable_type_name_arity_and_permission_checks` and `test_generation_never_and_bang_contract`, in both profiles |
 | NB10 a logical chain evaluates its operand once and preserves all 64 input bits for the truth test | `check_logical_prefix_chains` in `test_generation_never_and_bang_contract` checks exact machine bytes, legacy /9, loop visits, short-circuit effects and a skipped type error. `test_strict_bottom_composition` covers `!!halt()`. |
 | NB11 only validated i64 comparisons supply a negated result | `check_negated_comparisons` in the generation contract checks all six predicates, both parities, signed extremes, ELF equality with direct predicates, evaluation order, bottom, skipped type errors and rejection of nonzero input at +3. |
-| NB12 guard polarity agrees with the saved short-circuit value | `check_logical_guards` in the generation contract checks both parities, all truth pairs, exact branches and stores, a parent ID of 256, loop effects, skipped faults and a selected bottom path. |
+| NB12 guard polarity agrees with the saved short-circuit value | `check_logical_guards` in the generation contract checks both parities, all truth pairs, exact branches and stores, nested joins, a parent ID of 256, loop effects, eager arguments, skipped faults, a selected bottom path and rejection of a nonadjacent NOT operand. |
 
 Finite recursive tests expect the actual depth fault. Literal endless loops
 are inspected, not executed indefinitely and called successful after timeout.
