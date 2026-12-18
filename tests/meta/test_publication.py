@@ -34,6 +34,13 @@ class PublicationTests(unittest.TestCase):
             r"docs\project\DEVELOPMENT_CHECKPOINT.md", r"notes\NOLQU-L-LONG-TERM.md",
             r"legacy\NOLQU-L-MODUL-EXAMPLE.md", r"docs\README.md",
             "C:/docs/README.md", "docs/README.md:stream",
+            "notes/DEVELOPMENT_CHECKPOINT.md.", "NOLQU-L-LONG-TERM.md ",
+            "docs./README.md", "docs /README.md", "notes/\0.md", "a/\x1f/b",
+            "aux/note", "docs/NuL.tar.gz", "lpt2", "prn.txt", "COM¹.log",
+            "LPT³/note", "docs/CoN .md", "docs/a?b.md", "a|b", 'a"b',
+            "docs/bad\ud800", "docs/conin$.txt", "conout$/note",
+            "docs/a\x7fb.md", "dir\x7f/note",
+            "a<b", "a>b", "a*b",
             "Guildline/GUILDLINEFORNOLQU.md", ".agents/skills/helper/SKILL.md",
             ".codex/config.toml", ".claude/settings.json", ".cursor/rules.md",
             ".superpowers/sdd/report.json", ".venv-native/bin/python",
@@ -47,6 +54,8 @@ class PublicationTests(unittest.TestCase):
     def test_public_contracts_and_bootstrap_evidence_are_kept(self):
         policy = self.policy()
         for path in ("VERSION", "README.md", "docs/project/CHANGELOG.md",
+                     "docs/auxiliary.md", "docs/com10.notes", "docs/.hidden",
+                     "docs/CONTEXT.md", "docs/two words.md", "docs/日本語.md",
                      "docs/project/PUBLICATION.md", "docs/compiler/LINUX_CI.md",
                      "docs/compiler/NATIVE_TEST_EVIDENCE.md", "bootstrap/manifest.tsv",
                      "bootstrap/compiler/c0/CAPACITY.md", "bootstrap/compiler/c0/NATIVE_OS.md",
@@ -105,12 +114,15 @@ class PublicationTests(unittest.TestCase):
     def test_selected_manifest_checks_every_entry(self):
         with tempfile.TemporaryDirectory(prefix="publication-manifest-") as directory:
             path = Path(directory) / "manifest.json"
-            path.write_text(json.dumps({"files": [{"path": "README.md"},
-                                                 {"path": "docs/superpowers/plans/task.md"}]}))
+            invalid = ["docs/superpowers/plans/task.md", "notes/a\0.md", "docs/a\x7fb.md",
+                       "docs/DEVELOPMENT_CHECKPOINT.md.", "drafts/NOLQU-L-LONG-TERM.md "]
+            path.write_text(json.dumps({"files": [{"path": name}
+                                                 for name in ["README.md", *invalid]]}))
             result = subprocess.run([sys.executable, str(SCRIPT), "--manifest", str(path)],
                                     capture_output=True, check=False, timeout=10)
             self.assertEqual(result.returncode, 1, result.stderr)
-            self.assertEqual(len(json.loads(result.stdout)["blocked"]), 1)
+            self.assertCountEqual([row["path"] for row in json.loads(result.stdout)["blocked"]],
+                                  invalid)
 
 
 if __name__ == "__main__":

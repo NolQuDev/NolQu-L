@@ -4,8 +4,8 @@
 
 - Update the Linux test runner to MCP Python SDK 1.30.0 and check the
   installed dependencies before starting qualification. Compiler inputs stay unchanged.
-- Exclude local development instructions and checkpoints from public
-  source selections and release archives. See [publication rules](PUBLICATION.md).
+- Exclude local development instructions, checkpoints and ambiguous archive
+  names from source selections and releases. See [publication rules](PUBLICATION.md).
 
 - Reuse the existing test in `if !x`, `while !!x` and on either side of
   `and` or `or` in canonical NQAF/13. Each removed normalization saves

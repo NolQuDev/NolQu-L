@@ -48,15 +48,25 @@ class LinuxCiTests(unittest.TestCase):
 
     def test_host_dependencies_use_reviewed_sdk_and_check_resolution(self):
         job = self.workflow()["jobs"]["linux-qualification"]
-        install, = [step["run"] for step in job["steps"]
-                    if " -m pip install " in step.get("run", "")]
-        commands = [line.strip() for line in install.splitlines()]
-        setup, = [line for line in commands if " -m pip install " in line]
+        self.assertNotIn("if", job)
+        self.assertNotIn("continue-on-error", job)
+        steps = job["steps"]
+        install, = [step for step in steps if " -m pip install " in step.get("run", "")]
+        qualify, = [step for step in steps if "linux_qualification.py" in step.get("run", "")]
+        self.assertLess(steps.index(install), steps.index(qualify))
+        for step in (install, qualify):
+            self.assertNotIn("if", step)
         python = '"$RUNNER_TEMP/nolqu-l-venv/bin/python"'
-        self.assertEqual(setup, python + " -m pip install 'mcp==1.30.0' 'PyYAML==6.0.3'")
-        self.assertIn('python3 -m venv "$RUNNER_TEMP/nolqu-l-venv"',
-                      commands[:commands.index(setup)])
-        self.assertIn(python + " -m pip check", commands[commands.index(setup) + 1:])
+        self.assertEqual(install["run"].strip().splitlines()[-4:], [
+            'python3 -m venv "$RUNNER_TEMP/nolqu-l-venv"',
+            python + " -m pip install 'mcp==1.30.0' 'PyYAML==6.0.3'",
+            python + " -m pip check",
+            'echo "$RUNNER_TEMP/nolqu-l-venv/bin" >> "$GITHUB_PATH"',
+        ])
+        self.assertEqual(qualify["run"].strip().splitlines(), [
+            'test "$(command -v python3)" = "$RUNNER_TEMP/nolqu-l-venv/bin/python3"',
+            'python3 -B .github/scripts/linux_qualification.py --output "$NQL_CI_OUTPUT"',
+        ])
 
     def test_required_gate_commands_include_real_alias_and_regression_tests(self):
         module = self.module()

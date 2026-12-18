@@ -59,6 +59,8 @@ retention policy is claimed. Download important failures into maintained evidenc
 Host dependencies: Ubuntu packages Bash/coreutils, make, Python/venv, NASM,
 GNU binutils, QEMU user-mode, Clang and LLVM. The runner installs MCP SDK
 1.30.0 and PyYAML 6.0.3, then checks the resolved requirements with `pip check`.
+Before running the gates, the next qualification step checks that `python3`
+resolves to the interpreter in that same virtual environment.
 The [SDK maintenance release](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v1.30.0)
 includes fixes for HTTP, authentication and client schema handling. The project
 uses local stdio with its own test client and server. The dependency check

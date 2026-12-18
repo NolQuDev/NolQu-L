@@ -9,17 +9,26 @@ from pathlib import Path, PurePosixPath
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+DEVICE_NAMES = {"aux", "con", "nul", "prn", "conin$", "conout$"} | {
+    prefix + digit for prefix in ("com", "lpt") for digit in "123456789¹²³"
+}
 
 
 def blocked_reason(path):
     if not isinstance(path, str) or not path:
         return "invalid source path"
-    if "\\" in path or ":" in path:
-        return "backslashes and colons are not portable source paths"
+    if any(ch in '<>:"\\|?*' or ord(ch) < 32 or ord(ch) == 127 or 0xd800 <= ord(ch) <= 0xdfff
+           for ch in path):
+        return "invalid character in public source path"
     relative = PurePosixPath(path)
     if not relative.parts or relative.is_absolute() or ".." in relative.parts or relative.as_posix() != path:
         return "source path must be normalized and relative"
     parts = tuple(part.lower() for part in relative.parts)
+    # Check components before matching private names. Windows tools can
+    # discard trailing spaces and periods and treat NUL.txt as a device.
+    for part in parts:
+        if part.endswith((" ", ".")) or part.partition(".")[0].rstrip(" ") in DEVICE_NAMES:
+            return "nonportable component in public source path"
     first, name = parts[0], parts[-1]
     private = {".git", ".agents", ".codex", ".claude", ".cursor", ".superpowers",
                ".migration-archives", ".nolqu-mcp", ".nql", "guildline"}
