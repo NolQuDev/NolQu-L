@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from c031_debugger import Guest, MASK
+from c031_support import executable_address
 from c032_support import (ROOT, candidate_binary, decode_nqaf, encode_profile_source,
                           frame, raw_body, run_native)
 import test_c0_compiler_profile as profile_oracle
@@ -48,7 +49,7 @@ class NativeRuntimeTests(unittest.TestCase):
     def site(self,binary,pattern):
         data=binary.read_bytes();pattern=bytes.fromhex(pattern)
         self.assertEqual(data.count(pattern),1,pattern.hex())
-        return 0x400000+data.index(pattern)+len(pattern)-2
+        return executable_address(data, data.index(pattern), len(pattern)) + len(pattern) - 2
 
     def raw_site(self,binary):
         return self.site(binary,'4d8b4b280f05')
@@ -274,6 +275,7 @@ class NativeRuntimeTests(unittest.TestCase):
             self.result(self.program(source,profile),status=1)
         for body,status,code in [('return arg_copy(0,0,1)',74,9),('return arg_copy(0-1,0,8)',70,8),
                                   (raw_body('return syscall6(39,16777200)')+'return 0',70,4),
+                                  ('byte_store(0,7) return bytes_at("",0)',70,12),
                                   ('return arg_copy(0,16777216,1)',70,4),('return arg_count()',1,None)]:
             binary=self.program('fn main(){'+body+'}',True)
             if code is None:

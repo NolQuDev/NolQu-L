@@ -20,6 +20,7 @@ REQUIRED_SELECTORS = (
     "test_c0_never.NeverTests.test_generation_never_and_bang_contract",
     "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
     "test_c0_signatures.SignatureTests.test_generation_signature_contract",
+    "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract",
 )
 
 

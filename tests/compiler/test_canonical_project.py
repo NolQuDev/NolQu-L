@@ -191,6 +191,39 @@ class CanonicalProjectTests(unittest.TestCase):
         self.assertIn(b"C0B-012", rejected.stderr)
         self.assertEqual(self.binary.read_bytes(), before)
 
+    def test_byte_access_replaces_same_stamp_typed_build_and_runs_options(self):
+        original = 'fn main()->i64{return ' + '65'.ljust(len('bytes_at("B",0)')) + '}\n'
+        self.project(original)
+        self.assert_compiled(self.build())
+        self.assert_cached(self.build())
+        self.assertEqual(self.execute(self.binary).returncode, 65)
+        old = self.binary.read_bytes()
+        source = self.app / "src/main.nql"
+        stamp = source.stat()
+        source.write_text('fn main()->i64{return bytes_at("B",0)}\n')
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.assertEqual((source.stat().st_size, source.stat().st_mtime_ns),
+                         (stamp.st_size, stamp.st_mtime_ns))
+        self.assert_compiled(self.build())
+        self.assert_cached(self.build())
+        self.assertNotEqual(self.binary.read_bytes(), old)
+        self.assertEqual(self.execute(self.binary).returncode, 66)
+        cache = self.app / ".nql/cache/build.sha"
+        previous = cache.read_bytes()
+        source.write_bytes((ROOT / "examples/canonical/ready.nql").read_bytes())
+        self.assertEqual(self.ok(self.nql("run", cwd=self.app)).stdout, b"ready\n")
+        quiet = self.ok(self.nql("run", "--", "--quiet", cwd=self.app))
+        self.assertEqual(quiet.stdout, b"")
+        invalid = self.nql("run", "--", "--quieT", cwd=self.app)
+        self.assertEqual((invalid.returncode, invalid.stdout), (2, b""), invalid.stderr)
+        self.assertIn(b"usage: ready [--quiet]\n", invalid.stderr)
+        # Canonical run recompiles directly and leaves the build key alone.
+        self.assertEqual(cache.read_bytes(), previous)
+        self.assert_compiled(self.build())
+        self.assertNotEqual(cache.read_bytes(), previous)
+        self.assert_cached(self.build())
+        self.assertEqual(list(self.temps.iterdir()), [])
+
     def test_native_project_binary_files_and_profile_cache(self):
         self.project((ROOT / "examples/canonical/native_cat.nql").read_text())
         data = b"project\x00\xff\n"

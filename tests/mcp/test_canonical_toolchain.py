@@ -761,6 +761,31 @@ class CanonicalSdkTests(unittest.TestCase):
 
         asyncio.run(self.session(self.tool, workflow))
 
+    def test_fresh_stdio_byte_option_guard_and_usage(self):
+        source = self.tool / "ready source.nql"
+        example = (ROOT / "examples/canonical/ready.nql").read_text()
+        source.write_text(example)
+        runner = [] if platform.machine() == "x86_64" else ["qemu-x86_64"]
+        usage = (2, b"", b"usage: ready [--quiet]\n")
+
+        async def workflow(client):
+            for profile in ("", "--compiler-profile"):
+                output = self.tool / ("ready large" if profile else "ready")
+                result = await self.call(client, "compile_nql", source_file=source.name,
+                                         backend="canonical", flags=profile, output_file=output.name)
+                self.assertTrue(result["ok"], result)
+                for args, expected in (([], (0, b"ready\n", b"")), (["--quiet"], (0, b"", b"")),
+                                       ([""], usage), (["--quieT"], usage), (["--quietx"], usage),
+                                       (["--quiet", "extra"], usage), (["x" * 4095], usage)):
+                    with self.subTest(profile=profile, args=[arg[:12] for arg in args]):
+                        actual = self.command(*runner, output, *args)
+                        self.assertEqual((actual.returncode, actual.stdout, actual.stderr), expected)
+                large = self.command(*runner, output, "x" * 4096)
+                self.assertEqual((large.returncode, large.stdout), (74, b""))
+                self.assertIn(b"C0R-009", large.stderr)
+
+        asyncio.run(self.session(self.tool, workflow))
+
     def test_fresh_stdio_native_utility_reads_literal_paths_and_binary_stdin(self):
         source = self.tool / "native reader.nql"
         shutil.copy2(ROOT / "examples/canonical/native_cat.nql", source)
@@ -781,11 +806,12 @@ class CanonicalSdkTests(unittest.TestCase):
             self.assertEqual((actual.returncode, actual.stdout, actual.stderr), (0, payload, b""))
             self.assertEqual((literal.read_bytes(), literal.stat().st_mode), before)
             status = await self.call(client, "canonical_bootstrap_status")
-            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.41", "C0.41"))
+            self.assertEqual((status["current_frontend"], status["current_backend"]), ("C0.42", "C0.42"))
             self.assertEqual(status["current_c0"], "C0.25")
             for flag in ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
                          "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified",
-                         "logical_bang_verified", "typed_signatures_verified"):
+                         "logical_bang_verified", "typed_signatures_verified",
+                         "byte_access_verified"):
                 self.assertIs(status[flag], False, flag)
             for stage in ("full_compiler", "self_hosting", "verified"):
                 self.assertEqual(status["stages"][stage]["status"], "NOT_IMPLEMENTED")

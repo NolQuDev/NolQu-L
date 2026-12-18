@@ -3,7 +3,8 @@
 # Exact logical keywords select NQAF/9 dialect8; prefixes remain identifiers.
 # Contiguous << and >> select NQAF/10 dialect9 with exact two-byte spans.
 # Percent selects NQAF/11 dialect10, including all preceding operator kinds.
-# Quoted leaves or unshadowed write calls select NQAF/12 dialect11.
+# Quoted leaves or unshadowed write calls require at least NQAF/12.
+# Exact unshadowed bytes_len/bytes_at calls use NQAF/15 dialect14.
 # Prefix bang or a bottom result annotation selects NQAF/13 dialect12.
 # Explicit i64 or bytes parameter/result types select NQAF/14 dialect13.
 # Flat state transitions are intentional: B0 has no nested statement blocks.
@@ -204,9 +205,21 @@ fn main() {
         state = state + (kind == 1)
         start = byte_load(327684 + pos * 12) + 256 * byte_load(327685 + pos * 12) + 65536 * byte_load(327684 + pos * 12 + 2) + 16777216 * byte_load(327684 + pos * 12 + 3)
         ch = byte_load(327688 + pos * 12) + 256 * byte_load(327689 + pos * 12) + 65536 * byte_load(327688 + pos * 12 + 2) + 16777216 * byte_load(327688 + pos * 12 + 3)
+        # Resolve /15 before the first closing brace. A complete identifier
+        # followed by '(' introduces a declaration after fn, a call otherwise.
+        # The global declaration bits also cover forward references.
+        index = byte_load(327680 + (pos - (pos != 0)) * 12) == 1
+        temp = (kind == 4) * (byte_load(327680 + (pos + 1) * 12) == 10)
+        temp = temp * (byte_load(start) == 98) * (byte_load(start + 1) == 121) * (byte_load(start + 2) == 116)
+        temp = temp * (byte_load(start + 3) == 101) * (byte_load(start + 4) == 115) * (byte_load(start + 5) == 95)
+        active = temp * (ch == 9) * (byte_load(start + 6) == 108) * (byte_load(start + 7) == 101) * (byte_load(start + 8) == 110)
+        temp = temp * (ch == 8) * (byte_load(start + 6) == 97) * (byte_load(start + 7) == 116)
+        byte_store(1180280, (byte_load(1180280) + index * active) != 0)
+        byte_store(1180281, (byte_load(1180281) + index * temp) != 0)
+        byte_store(1180283, (byte_load(1180283) + (index == 0) * active) != 0)
+        byte_store(1180284, (byte_load(1180284) + (index == 0) * temp) != 0)
         temp = (ch == 4) * (byte_load(start) == 109) * (byte_load(start + 1) == 97)
         temp = temp * (byte_load(start + 2) == 105) * (byte_load(start + 3) == 110)
-        index = byte_load(327680 + (pos - (pos != 0)) * 12) == 1
         active = (kind == 4) * (byte_load(327680 + (pos + 1) * 12) == 10)
         active = active * ((index == 0) + index * (temp == 0))
         temp = (kind == 4) * index * (pos + 2 <= tokens)
@@ -246,6 +259,9 @@ fn main() {
         byte_store(1180161, (byte_load(1180161) + active) != 0)
         pos = pos + 1
     }
+    temp = byte_load(1180283) * (byte_load(1180280) == 0)
+    temp = temp + byte_load(1180284) * (byte_load(1180281) == 0)
+    byte_store(1180282, temp != 0)
     operators = 0
     byte_store(1180032, 1)
     byte_store(1180033, 4)
@@ -270,9 +286,9 @@ fn main() {
     # Scratch 1180200: action, 1180201: consume, 1180202: state snapshot.
     # Native metadata uses previously free [0x660000,0x6a0000): one u32
     # header-start offset per node, written only for a bounded kind45 allocation.
-    # [0x6a0000,0x6b0000) holds one exact native/write name class byte per node.
+    # [0x6a0000,0x6b0000) holds one exact intrinsic name class byte per node.
     # Both end before inactive stores at 0x7ff000 and inside the 16 MiB arena.
-    # Scratch [1180240,1180280) is within [0x120000,0x130000).
+    # Scratch [1180240,1180285) is within [0x120000,0x130000).
     # 1180263 selects logical function envelopes and NQAF/9 dialect8.
     # 1180264 selects shift function envelopes and NQAF/10 dialect9.
     # 1180265 selects remainder function envelopes and NQAF/11 dialect10.
@@ -280,6 +296,8 @@ fn main() {
     # exact global user shadow, separate from native permission/class flags.
     # 1180268 selects /13; 1180272..75 current FN ID, 1180276..79 arrow offset.
     # 1180269 upgrades /13 to /14, 1180270 holds the current annotation flag.
+    # 1180280..81 declarations, 1180282 selects /15, 1180283..84 calls
+    # of bytes_len and bytes_at in that order.
     # NQSC scratch 1180288..303 is separate and keeps its existing lifetime.
     # Action18 opens unsafe directly into statement state5; action9 closes it.
     while ok * (state != 13) {
@@ -460,9 +478,9 @@ fn main() {
         state = 11 * active + state * (active == 0)
         byte_store(1180201, byte_load(1180201) + active)
         active = (byte_load(1180202) == 10) + (byte_load(1180202) == 11)
-        # /13 return correctness is a backend semantic obligation. Old formats
+        # /13 through /15 delegate return correctness to the backend. Old formats
         # retain the exact syntactic return gate and diagnostic behavior.
-        active = active + (byte_load(1180202) == 5) * ((byte_load(6488065) + byte_load(1180268)) != 0)
+        active = active + (byte_load(1180202) == 5) * ((byte_load(6488065) + byte_load(1180268) + byte_load(1180282)) != 0)
         active = active * (kind == 13) * (byte_load(1179680) == 0)
         state = 12 * active + state * (active == 0)
         byte_store(1180201, byte_load(1180201) + active)
@@ -871,7 +889,7 @@ fn main() {
 
     # Header/body are emitted only after the complete parse. Wide nodes stay
     # in place. All legacy spans/IDs fit u16 because these three bounds hold.
-    active = ((8192 < count) + (512 < tokens) + (512 < nodes) + byte_load(1180164) + byte_load(1180260) + byte_load(1180261) + byte_load(1180262) + byte_load(1180263) + byte_load(1180264) + byte_load(1180265) + byte_load(1180266) + byte_load(1180268)) != 0
+    active = ((8192 < count) + (512 < tokens) + (512 < nodes) + byte_load(1180164) + byte_load(1180260) + byte_load(1180261) + byte_load(1180262) + byte_load(1180263) + byte_load(1180264) + byte_load(1180265) + byte_load(1180266) + byte_load(1180268) + byte_load(1180282)) != 0
     byte_store(1180165, active)
     kind = (1 + byte_load(1180162)) * (byte_load(1180161) == 0) + 3 * byte_load(1180161) + byte_load(1180160)
     kind = kind * (byte_load(1180260) == 0) + 5 * byte_load(1180260)
@@ -883,6 +901,7 @@ fn main() {
     kind = kind * (byte_load(1180266) == 0) + 11 * byte_load(1180266)
     kind = kind * (byte_load(1180268) == 0) + 12 * byte_load(1180268)
     kind = kind + byte_load(1180269)
+    kind = kind * (byte_load(1180282) == 0) + 14 * byte_load(1180282)
     byte_store(6553600, 78)
     byte_store(6553601, 81)
     byte_store(6553602, 65)
@@ -892,6 +911,7 @@ fn main() {
     byte_store(6553604, byte_load(6553604) * (byte_load(1180265) == 0) + 11 * byte_load(1180265))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180266) == 0) + 12 * byte_load(1180266))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180268) == 0) + 13 * byte_load(1180268) + byte_load(1180269))
+    byte_store(6553604, byte_load(6553604) * (byte_load(1180282) == 0) + 15 * byte_load(1180282))
     byte_store(6553605, 16 + 16 * active)
     byte_store(6553608, count)
     byte_store(6553609, count / 256)

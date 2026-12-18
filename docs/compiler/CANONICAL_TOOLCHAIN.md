@@ -3,7 +3,7 @@
 The current development version is `1.0.0-alpha.2` on channel `dev`.
 Version strings in the checkpoint evidence below identify the runs that produced it.
 
-The experimental C0.41 frontend/backend can be selected through the existing
+The experimental C0.42 frontend/backend can be selected through the existing
 `nqlc`, `nql`, installed commands and MCP tools. Default source behavior remains
 `nasm`/Reference Compiler R0. This connects implemented components to public
 commands; Full Compiler, self-hosting and Verified status remain false.
@@ -66,8 +66,11 @@ selection remain unchanged.
 C0.41 adds [annotated signatures](../../bootstrap/compiler/c0/SIGNATURES.md).
 Either `: bytes` on a parameter or `-> bytes` on a function lets an
 immutable static value cross that boundary. Explicit `i64` is equivalent
-to omission in the type system. These annotations select /14 for the unit.
-Upgrade the frontend and backend together. A /13 reader cannot consume /14.
+to omission in the type system. These annotations select /14 unless
+the unit also resolves a C0.42 [byte intrinsic](../../bootstrap/compiler/c0/BYTE_ACCESS.md).
+That selects /15, which needs a matching backend. Upgrade both components
+together. `bytes_len` counts decoded bytes and `bytes_at` reads one byte
+as a nonnegative i64. Use a length check to guard an index.
 
 ## Compile, Check And Run
 

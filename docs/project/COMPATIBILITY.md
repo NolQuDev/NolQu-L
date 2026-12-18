@@ -1,5 +1,16 @@
 # NolQu-L Compatibility
 
+## C0.42 development compatibility
+
+A call to the new [byte intrinsics](../../bootstrap/compiler/c0/BYTE_ACCESS.md) selects
+NQAF/15 dialect 14. Operators, user declarations and earlier wire formats
+keep their meaning. A previously unresolved call with either name can now
+compile. A matching user declaration, including one of the wrong arity,
+still suppresses that intrinsic. Earlier readers reject /15. Rebuild both
+components and update the driver and proof tools together. To roll back,
+restore the preceding matched set and remove calls to the new intrinsics.
+Existing executables do not require a loader or ABI change.
+
 ## C0.41 development compatibility
 
 Use the experimental frontend and backend together. [Typed signatures](../../bootstrap/compiler/c0/SIGNATURES.md)

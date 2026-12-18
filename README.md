@@ -37,7 +37,7 @@ Implemented capabilities include:
 
 The Machine-Level Foundation, Stage 0, Bootstrap Compiler B0, and Core
 Compiler emitter through C0.25 are implemented and hash-verified for x86_64 Linux.
-The B0-built C0.41 frontend/backend additionally compile structured i64 programs
+The B0-built C0.42 frontend/backend additionally compile structured i64 programs
 with lexical scopes, loops, named functions, mutable parameters and bounded
 native recursion directly to ELF, with checked byte memory and Linux stream I/O.
 Their installed capacity is 262144 source bytes and 65536 tokens/nodes, with
@@ -47,9 +47,12 @@ and NQAF/9 dialect8 for short-circuit logic, NQAF/10 dialect9 for checked shifts
 and NQAF/11 dialect10 for checked signed remainder, plus NQAF/12 dialect11 for
 immutable static byte values, and NQAF/13 dialect12 for logical bang and bottom
 result contracts. A parameter or result annotated `i64` or `bytes` selects
-NQAF/14 dialect 13 for the entire unit. Try the [static label example](examples/canonical/label.nql).
+NQAF/14 dialect 13 unless the unit calls a new byte intrinsic. A resolved
+[byte access](bootstrap/compiler/c0/BYTE_ACCESS.md) selects NQAF/15 dialect 14.
+Try the [option parser](examples/canonical/ready.nql) to compare a program
+argument with static bytes and write a usage message to stderr.
 At earlier qualified checkpoints, both complete compiler sources rebuilt
-through B0 -> A -> B -> C with byte-identical B/C component pairs. C0.41
+through B0 -> A -> B -> C with byte-identical B/C component pairs. C0.42
 requires fresh exact-pair generation and platform qualification; earlier
 receipts do not qualify the changed pair. Default program
 byte storage remains 65536 bytes; the explicit compiler profile maps 16 MiB RW/NX.
@@ -66,7 +69,7 @@ machine guards, existing-capacity bounds and experimental qualification.
 C0.39 adds quoted bytes, inferred local value types and complete `write(value)`
 output with a full i64 byte count. Values use immutable RX descriptors and
 program lifetime. A small /12 write program still occupies roughly 6 MiB.
-The [compact layout](bootstrap/compiler/c0/ELF_LAYOUT.md) applies to /13 and /14. See
+The [compact layout](bootstrap/compiler/c0/ELF_LAYOUT.md) applies to /13 through /15. See
 [STATIC_BYTES.md](bootstrap/compiler/c0/STATIC_BYTES.md) for the experimental
 grammar, independent type validation, cost and qualification requirements.
 C0.38 adds eager signed i64 `%` at the `*`/`/` precedence level. Nonzero results
@@ -115,7 +118,7 @@ and the historical signal, whose cause remains OPEN. Detailed session records
 remain internal.
 The Full Compiler and self-hosting generations are not implemented. Reference
 Compiler R0 remains the default `nasm` compatibility backend. Public `nqlc`
-and `nql` also expose the experimental C0.41 subset through explicit
+and `nql` also expose the experimental C0.42 subset through explicit
 `--backend canonical`; this access does not promote Full Compiler, self-hosting
 or Verified status. See the [canonical toolchain guide](docs/compiler/CANONICAL_TOOLCHAIN.md)
 for supported syntax, project/install/MCP workflows and remaining integration gates.

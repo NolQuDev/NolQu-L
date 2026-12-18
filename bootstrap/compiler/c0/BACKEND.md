@@ -1,5 +1,26 @@
 # C0 AST Backend
 
+## C0.42 byte access
+
+For [NQAF/15](BYTE_ACCESS.md) require complete identifiers on both
+function declarations and calls. An adjacent ASCII letter, digit or
+underscore makes the span invalid (`C0B-006`). A call must start in code
+at positive brace depth. Reuse the high byte of the source table to reject
+comment text, quoted bytes and top-level call anchors before resolution.
+Resolve user functions first. Only
+unresolved calls can select intrinsic 523 (length) or 524 (index).
+The working flags at bytes 6820182 and 6820183 record those selections.
+Reject /15 when both are absent. Reuse /14 positional type validation,
+including dead arguments. Length takes one descriptor. Index takes a
+descriptor and an i64. Both results have type i64.
+
+Emit only the selected routines at image offsets `0x600b20` and
+`0x600b30`. A single unsigned comparison before the byte load covers
+negative and high indices. Failure uses the existing located diagnostic
+path with a separate 57-byte suffix at `[0x600ba0, 0x600bd9)`.
+See the [layout](ELF_LAYOUT.md) for the distinction between file offsets
+and addresses in memory.
+
 ## C0.41 function boundaries
 
 For [NQAF/14](SIGNATURES.md), verify parameter and result spellings in the
