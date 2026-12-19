@@ -3,23 +3,35 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
-fail() { printf 'c0-source: error: %s\n' "$1" >&2; exit 1; }
+supervised=0
+fail() {
+    if [[ "$supervised" == 1 ]]; then
+        deliver printf 'c0-source: error: %s\n' "$1" >&2 || exit 74
+    else
+        printf 'c0-source: error: %s\n' "$1" >&2
+    fi
+    exit 1
+}
 profile=0
 if [[ "${1:-}" == --compiler-profile ]]; then
     profile=1
     shift
 fi
-[[ $# == 2 && "$1" != --* && "$2" != --* ]] || \
-    fail 'usage: compile-source.sh [--compiler-profile] <input.nql> <output>'
+dump_ast=0
+if [[ "${1:-}" == --dump-ast ]]; then
+    dump_ast=1
+    shift
+fi
+[[ $# == "$((2 - dump_ast))" && "$1" != --* && "${2:-}" != --* ]] || \
+    fail 'usage: compile-source.sh [--compiler-profile] <input.nql> <output> | [--compiler-profile] --dump-ast <input.nql>'
 input="$1"
-output="$2"
+output="${2:-}"
 [[ "$input" == *.nql ]] || fail "input '$input' is not a NolQu-L .nql file"
 [[ -f "$input" && -r "$input" ]] || fail "cannot read source '$input'"
-output_dir="$(dirname -- "$output")"
-[[ -d "$output_dir" ]] || fail "output directory '$output_dir' does not exist"
+inspector="$SCRIPT_DIR/../inspect_ast.nql"
 protected_paths=("$input" "$0" "$SCRIPT_DIR/compile-source.sh" "$ROOT_DIR/bootstrap/manifest.tsv"
                  "$SCRIPT_DIR"/c0-{frontend,backend}.{seed,sha256}
-                 "$SCRIPT_DIR"/../{frontend,backend}.nql)
+                 "$SCRIPT_DIR"/../{frontend,backend}.nql "$inspector")
 check_output() {
     local protected resolved protected_resolved
     [[ ! -d "$output" ]] || fail "output '$output' is a directory"
@@ -30,7 +42,11 @@ check_output() {
             fail "output would replace '$protected'"
     done
 }
-check_output
+if [[ "$dump_ast" == 0 ]]; then
+    output_dir="$(dirname -- "$output")"
+    [[ -d "$output_dir" ]] || fail "output directory '$output_dir' does not exist"
+    check_output
+fi
 
 for component in frontend backend; do
     seed="$SCRIPT_DIR/c0-$component.seed"
@@ -38,7 +54,7 @@ for component in frontend backend; do
     [[ -x "$seed" && -f "$manifest" ]] || fail "missing $component seed or manifest"
     read -r expected name < "$manifest" || fail "cannot read '$manifest'"
     [[ "$expected" =~ ^[0-9a-f]{64}$ && "$name" == "c0-$component.seed" ]] || fail "invalid manifest '$manifest'"
-    actual="$(sha256sum -- "$seed")" || fail "cannot hash '$seed'"
+    actual="$(sha256sum < "$seed")" || fail "cannot hash '$seed'"
     [[ "${actual%% *}" == "$expected" ]] || fail "$component seed hash mismatch"
 done
 runner=()
@@ -50,6 +66,8 @@ fi
 work=""
 temp=""
 active=""
+relay=""
+copy_failed=0
 registering=0
 signal_status=0
 # Each asynchronous command owns its process group, including runner children.
@@ -59,35 +77,79 @@ on_signal() {
     [[ "$registering" == 1 ]] || exit "$signal_status"
 }
 cleanup() {
-    local status=$? failed=0
+    local status=$? IFS=$'\n'
+    local -a notes=()
     trap - EXIT
     trap '' HUP INT TERM
     set +e
+    set +m
+    if [[ -n "$relay" ]]; then
+        # The terminal relay shares our group. Never target that group.
+        kill -KILL "$relay" 2>/dev/null
+        wait "$relay" 2>/dev/null
+    fi
     if [[ -n "$active" ]]; then
         kill -KILL -- "-$active" 2>/dev/null
         wait "$active" 2>/dev/null
     fi
-    if [[ -n "$temp" ]] && ! rm -f -- "$temp"; then
-        printf "c0-source: error: cannot remove candidate '%s'\n" "$temp" >&2
-        failed=1
+    if [[ "$copy_failed" == 1 ]]; then
+        notes+=("c0-source: error: cannot copy inspection output")
+    fi
+    if [[ -n "$temp" ]] && ! rm -f -- "$temp" 2>/dev/null; then
+        notes+=("c0-source: error: cannot remove candidate '$temp'")
     fi
     if [[ -n "$work" && -d "$work" ]]; then
-        if ! rm -f -- "$work/module.nqaf" "$work/source.nqsc"; then
-            printf "c0-source: error: cannot remove '%s/module.nqaf' or '%s/source.nqsc'\n" "$work" "$work" >&2
-            failed=1
+        if ! rm -f -- "$work/module.nqaf" "$work/source.nqsc" 2>/dev/null; then
+            notes+=("c0-source: error: cannot remove '$work/module.nqaf' or '$work/source.nqsc'")
         fi
-        if ! rmdir -- "$work"; then
-            printf "c0-source: error: cannot remove workspace '%s'\n" "$work" >&2
-            failed=1
+        if [[ "$dump_ast" == 1 ]] && ! rm -f -- "$work/reader.err" 2>/dev/null; then
+            notes+=("c0-source: error: cannot remove '$work/reader.err'")
+        fi
+        if ! rmdir -- "$work" 2>/dev/null; then
+            notes+=("c0-source: error: cannot remove workspace '$work'")
         fi
     fi
-    [[ "$status" != 0 || "$failed" == 0 ]] || status=1
+    if ((${#notes[@]})); then
+        # Cancellation must finish even with no reader on stderr.
+        timeout --foreground -s KILL 1 cat >&2 2>/dev/null <<< "${notes[*]}" || :
+        [[ "$status" != 0 ]] || status=1
+    fi
     exit "$status"
 }
-run_owned() {
+deliver() {
     local status=0
+    # Keep one interruptible wait in the invoking process group. The
+    # formatter is a shell function. The file copy execs a single tool.
+    set +m
+    trap - TTOU
     registering=1
-    "$@" <&0 &
+    if [[ "$1" == copy ]]; then
+        command cat -- "$source_path" 2>/dev/null &
+    else
+        "$@" &
+    fi
+    relay=$!
+    registering=0
+    [[ "$signal_status" == 0 ]] || exit "$signal_status"
+    wait "$relay" || status=74
+    relay=""
+    set -m
+    return "$status"
+}
+run_owned() { run_stage 0 "$@"; }
+run_reader_stage() { run_stage 1 "$@"; }
+run_stage() {
+    local reader_stage="$1" status=0 capture=0
+    shift
+    registering=1
+    # Redirect only the child. Cancellation can run cleanup from wait,
+    # and any cleanup failure must still reach the original caller.
+    if [[ "$reader_stage" == 1 || ( "$dump_ast" == 1 && -t 2 ) ]]; then
+        capture=1
+        "$@" <&0 2> "$work/reader.err" &
+    else
+        "$@" <&0 &
+    fi
     active=$!
     registering=0
     [[ "$signal_status" == 0 ]] || exit "$signal_status"
@@ -98,16 +160,49 @@ run_owned() {
     active=""
     registering=0
     [[ "$signal_status" == 0 ]] || exit "$signal_status"
+    if [[ "$capture" == 1 ]]; then
+        [[ -f "$work/reader.err" && -r "$work/reader.err" && ! -L "$work/reader.err" ]] || return 74
+        if [[ -s "$work/reader.err" ]]; then
+            deliver reader_diagnostics "$reader_stage" || return 74
+        fi
+    fi
     return "$status"
+}
+reader_diagnostics() {
+    local reader_stage="$1"
+    local LC_ALL=C line left
+    # Bash read returns 1 for both EOF and I/O errors and can retain a
+    # stale line. Only accept a short final line that exhausts the file.
+    [[ -f "$work/reader.err" ]] || return 74
+    left="$(stat -Lc %s -- "$work/reader.err" 2>/dev/null)" || return 74
+    while ((left > 0)); do
+        line=""
+        if IFS= read -r line; then
+            left=$((left - 1))
+        elif [[ ${#line} -ne "$left" ]]; then
+            return 74
+        fi
+        left=$((left - ${#line}))
+        ((left >= 0)) || return 74
+        if [[ "$reader_stage" == 1 && "$line" == input:* ]]; then
+            line="inspect_ast.nql:${line#input:}"
+        fi
+        printf '%s\n' "$line" >&2 || return 74
+    done < "$work/reader.err" || return 74
 }
 trap cleanup EXIT
 trap 'on_signal 129' HUP
 trap 'on_signal 130' INT
 trap 'on_signal 143' TERM
+supervised=1
 # Defer signals until newly allocated paths have been registered for cleanup.
 registering=1
 work="$(mktemp -d -- "${TMPDIR:-/tmp}/c0-source.XXXXXX")" || fail 'cannot create temporary workspace'
-temp="$(mktemp -- "$output_dir/.c0-source.XXXXXX")" || fail 'cannot create temporary executable'
+if [[ "$dump_ast" == 1 ]]; then
+    temp="$work/inspect"
+else
+    temp="$(mktemp -- "$output_dir/.c0-source.XXXXXX")" || fail 'cannot create temporary executable'
+fi
 registering=0
 [[ "$signal_status" == 0 ]] || exit "$signal_status"
 # Snapshot a single bounded prefix. Keep one extra source byte so the
@@ -132,6 +227,36 @@ run_owned "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$source_path" > "$wor
 if [[ "$profile" == 0 ]]; then
     IFS= LC_ALL=C read -r -n 4 -d '' prefix < "$source_path" || fail 'cannot read source prefix'
     [[ "$prefix" != NQSC ]] || fail 'remove the internal NQSC header and use --compiler-profile'
+fi
+if [[ "$dump_ast" == 1 ]]; then
+    # Keep the exact checked stream. The user's executable never reaches disk.
+    run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$work/module.nqaf" > /dev/null || exit $?
+
+    # Build the reader with the same pair, reusing the private staging file.
+    # Only this pinned reader may run. Updating either pin requires reviewing
+    # the reader and reproducing its ELF with the matching Core generations.
+    [[ -f "$inspector" && ! -L "$inspector" ]] || fail 'missing AST reader source'
+    actual="$(sha256sum 2>/dev/null < "$inspector")" || fail 'cannot hash AST reader source'
+    [[ "${actual%% *}" == 95ffc3cb0b382f2e4f532515dd8ccbc51be88257b6b96d680076ed99aa5744f4 ]] || \
+        fail 'AST reader source hash mismatch'
+    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$inspector" > "$source_path" || exit $?
+    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$source_path" > "$temp" || exit $?
+    actual="$(sha256sum 2>/dev/null < "$temp")" || fail 'cannot hash AST reader executable'
+    [[ "${actual%% *}" == b21b21dbe52404ca183f0fc5afe3da8b5cdc39ac161526e569e2d1e585bee57d ]] || \
+        fail 'AST reader executable hash mismatch'
+    run_owned chmod 0700 "$temp" || fail 'cannot mark AST reader executable'
+    if [[ -t 1 ]]; then
+        # The reader has a separate process group for cancellation. Relay
+        # terminal output from the original job and respect its TOSTOP policy.
+        run_reader_stage "${runner[@]}" "$temp" < "$work/module.nqaf" > "$source_path" || exit $?
+        if ! deliver copy; then
+            copy_failed=1
+            exit 74
+        fi
+    else
+        run_reader_stage "${runner[@]}" "$temp" < "$work/module.nqaf" || exit $?
+    fi
+    exit 0
 fi
 run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$work/module.nqaf" > "$temp" || exit $?
 run_owned chmod 0755 "$temp" || fail 'cannot mark output executable'

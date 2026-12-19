@@ -761,6 +761,44 @@ class CanonicalSdkTests(unittest.TestCase):
 
         asyncio.run(self.session(self.tool, workflow))
 
+    def test_fresh_stdio_ast_inspection_preserves_outputs(self):
+        source = self.tool / "tree input.nql"
+        source.write_bytes(b'fn main()->i64{write("side effect") return !bytes_at("X",3)}')
+        output = self.tool / "already built"
+        output.write_bytes(b"preserve")
+        before = (output.read_bytes(), output.stat().st_ino)
+
+        async def workflow(client):
+            for profile in (False, True):
+                result = await self.call(client, "compile_nql", source_file=source.name,
+                                         backend="canonical", compiler_profile=profile,
+                                         flags="--dump-ast")
+                self.assertTrue(result["ok"], result)
+                self.assertEqual((result["artifacts"], result["stderr"]), ([], ""))
+                self.assertFalse(result["stdout_truncated"])
+                self.assertTrue(result["stdout"].startswith(
+                    f"NQAF/15 dialect=14 profile={int(profile)} "))
+                self.assertIn(" Not kind=54 ", result["stdout"])
+                self.assertNotIn("side effect", result["stdout"])
+                self.assertNotIn("-o", result["command"])
+            conflict = await self.call(client, "compile_nql", source_file=source.name,
+                                       backend="canonical", flags="--dump-ast",
+                                       output_file=output.name)
+            self.assertFalse(conflict["ok"])
+            self.assertEqual((conflict["artifacts"], conflict["stdout"]), ([], ""))
+            self.assertIn("--dump-ast", conflict["stderr"])
+            self.assertEqual((output.read_bytes(), output.stat().st_ino), before)
+            source.write_bytes(b"fn main(){return missing}")
+            invalid = await self.call(client, "compile_nql", source_file=source.name,
+                                      backend="canonical", flags="--dump-ast")
+            self.assertFalse(invalid["ok"])
+            self.assertEqual((invalid["artifacts"], invalid["stdout"]), ([], ""))
+            self.assertIn("C0B-003", invalid["stderr"])
+            self.assertIn(source.name, invalid["stderr"])
+            self.assertFalse((self.tool / ".nolqu-mcp/build" / source.stem).exists())
+
+        asyncio.run(self.session(self.tool, workflow))
+
     def test_fresh_stdio_byte_option_guard_and_usage(self):
         source = self.tool / "ready source.nql"
         example = (ROOT / "examples/canonical/ready.nql").read_text()

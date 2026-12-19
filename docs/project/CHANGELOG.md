@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Inspect the validated Core tree with
+  [`nqlc --backend canonical --dump-ast`](../../bootstrap/compiler/c0/AST_INSPECTION.md).
+  The pinned reader is built from NolQu-L source on demand. Its text
+  includes link IDs, byte spans and result annotations. The program being
+  inspected never runs.
+
 - Bound canonical source staging to 262145 source bytes plus the optional
   16-byte transport header. Plain `.nql` files can no longer select the
   larger arena through an embedded NQSC envelope. Supply the source text
