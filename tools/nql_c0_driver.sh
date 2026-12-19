@@ -19,8 +19,8 @@ canonical_signal() {
 
 canonical_compile_child() {
     # Only the child redirects diagnostics. Signal cleanup runs in the driver.
-    if [[ $dump_ast -eq 1 && -t 1 ]]; then
-        exec "$@" > "$TMP_DIR/ast" 2> "$TMP_DIR/diagnostics"
+    if [[ -n "$inspection" && -t 1 ]]; then
+        exec "$@" > "$TMP_DIR/inspection" 2> "$TMP_DIR/diagnostics"
     else
         exec "$@" 2> "$TMP_DIR/diagnostics"
     fi
@@ -104,7 +104,7 @@ canonical_deliver() {
     trap - TTOU
     canonical_registering=1
     if [[ "$1" == copy ]]; then
-        command cat -- "$TMP_DIR/ast" 2>/dev/null &
+        command cat -- "$TMP_DIR/inspection" 2>/dev/null &
     else
         "$@" &
     fi
@@ -181,7 +181,7 @@ canonical_guard_output() {
         "$canonical_public_dir"/{nql,nqlc,nolqul,nolqulc} \
         "$canonical_root"/{nql,nqlc,nolqul,nolqulc} \
         "$wrapper" "$canonical_root/bootstrap/manifest.tsv" \
-        "$canonical_root/bootstrap/compiler/c0"/{frontend,backend,inspect_ast}.nql \
+        "$canonical_root/bootstrap/compiler/c0"/{frontend,backend,inspect_ast,inspect_ir}.nql \
         "$canonical_root/bootstrap/compiler/c0/x86_64-linux"/c0-{frontend,backend}.{seed,sha256}; do
         protected_resolved="$(readlink -m -- "$protected")" || canonical_fail "cannot resolve '$protected'"
         [[ ! "$output" -ef "$protected" && "$resolved" != "$protected_resolved" ]] || \
@@ -190,14 +190,16 @@ canonical_guard_output() {
 }
 
 run_canonical_pipeline() {
-    local flag source_path wrapper compile_output status=0
+    local flag source_path wrapper compile_output status=0 inspection=""
     local -a profile_flags=() runner=() destination=()
     [[ $emit_asm -eq 0 ]] || canonical_unsupported '-S'
     [[ $emit_obj -eq 0 ]] || canonical_unsupported '-c'
     [[ $emit_ir -eq 0 ]] || canonical_unsupported '--emit-ir'
-    [[ $dump_ir -eq 0 ]] || canonical_unsupported '--dump-ir'
-    if [[ $dump_ast -eq 1 && ( $output_seen -eq 1 || $check_only -eq 1 ) ]]; then
-        canonical_fail '--dump-ast prints to stdout and cannot be combined with -o or --check'
+    [[ $dump_ast -eq 0 || $dump_ir -eq 0 ]] || canonical_fail '--dump-ast and --dump-ir cannot be combined'
+    [[ $dump_ast -eq 0 ]] || inspection=--dump-ast
+    [[ $dump_ir -eq 0 ]] || inspection=--dump-ir
+    if [[ -n "$inspection" && ( $output_seen -eq 1 || $check_only -eq 1 ) ]]; then
+        canonical_fail "$inspection prints to stdout and cannot be combined with -o or --check"
     fi
     [[ $debug_info -eq 0 ]] || canonical_unsupported '-g'
     [[ "$opt_level" != -O1 ]] || canonical_unsupported '-O1'
@@ -223,7 +225,7 @@ run_canonical_pipeline() {
     wrapper="$canonical_root/bootstrap/compiler/c0/x86_64-linux/compile-source.sh"
     [[ -x "$wrapper" ]] || canonical_fail "compiler wrapper not found: '$wrapper'"
     [[ $compiler_profile -eq 0 ]] || profile_flags=(--compiler-profile)
-    [[ $dump_ast -eq 0 ]] || profile_flags+=(--dump-ast)
+    [[ -z "$inspection" ]] || profile_flags+=("$inspection")
     if [[ $run_after -eq 1 && "$(uname -m)" != x86_64 ]]; then
         command -v qemu-x86_64 >/dev/null 2>&1 || canonical_fail 'qemu-x86_64 not found for running x86_64 binaries'
         runner=(qemu-x86_64)
@@ -236,7 +238,7 @@ run_canonical_pipeline() {
     [[ "$source_path" == /* ]] || source_path="$PWD/$source_path"
     # Implicit script execution keeps the established default output name;
     # explicit --run and --check use private, disposable executables.
-    if [[ $output_seen -eq 0 && $check_only -eq 0 && $explicit_run -eq 0 && $dump_ast -eq 0 ]]; then
+    if [[ $output_seen -eq 0 && $check_only -eq 0 && $explicit_run -eq 0 && -z "$inspection" ]]; then
         output="${inputs[0]##*/}"
         output="${output%.nql}"
     fi
@@ -247,7 +249,7 @@ run_canonical_pipeline() {
     fi
     if [[ $dry_run -eq 1 ]]; then
         compile_output="${output:-$TMP_ROOT/nqlc-canonical.<temporary>/program}"
-        [[ $dump_ast -eq 1 ]] || destination=("$compile_output")
+        [[ -n "$inspection" ]] || destination=("$compile_output")
         canonical_print_command "$wrapper" "${profile_flags[@]}" "$source_path" "${destination[@]}"
         if [[ $run_after -eq 1 ]]; then
             if [[ -t 0 ]]; then
@@ -281,7 +283,7 @@ run_canonical_pipeline() {
             canonical_fail 'cannot create temporary executable'
         compile_output="$canonical_candidate"
         destination=("$compile_output")
-    elif [[ $dump_ast -eq 0 ]]; then
+    elif [[ -z "$inspection" ]]; then
         compile_output="$TMP_DIR/program"
         destination=("$compile_output")
     fi
@@ -303,7 +305,7 @@ run_canonical_pipeline() {
         canonical_deliver canonical_diagnostics || status=74
     fi
     [[ $status -eq 0 ]] || canonical_finish "$status"
-    if [[ $dump_ast -eq 1 && -t 1 && $status -eq 0 ]]; then
+    if [[ -n "$inspection" && -t 1 && $status -eq 0 ]]; then
         if ! canonical_deliver copy; then
             canonical_copy_failed=1
             exit 74

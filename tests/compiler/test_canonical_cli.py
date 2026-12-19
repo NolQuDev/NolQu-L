@@ -512,6 +512,107 @@ class CanonicalCliTests(unittest.TestCase):
         self.assertEqual(list(self.temps.iterdir()), [])
         self.assertEqual(set(self.work.iterdir()), {self.source, self.temps})
 
+    def test_dump_ir_uses_checked_core_tables_without_running_input(self):
+        source = b'fn main()->i64{write("side effect") return !bytes_at("X",3)}'
+        self.source.write_bytes(source)
+        prior = self.work / self.source.stem
+        prior.write_bytes(b"previous image")
+        identity = prior.stat().st_ino
+        for profile in (0, 1):
+            options = ["--compiler-profile"] if profile else []
+            for direct in (True, False):
+                with self.subTest(direct=direct, profile=profile):
+                    invoke = self.command if direct else self.cli
+                    prefix = [WRAPPER] if direct else []
+                    r = invoke(*prefix, *options, "--dump-ir", self.source)
+                    self.assertEqual((r.returncode, r.stderr), (0, b""))
+                    self.assertTrue(r.stdout.startswith(
+                        f"NQIL/1 nqaf=15 profile={profile} source={len(source)} ops=".encode()))
+                    self.assertIn(b"name=bytes_at argc=2", r.stdout)
+                    self.assertNotIn(b"side effect", r.stdout)
+                    self.assertEqual((prior.stat().st_ino, prior.read_bytes()),
+                                     (identity, b"previous image"))
+                    self.assertEqual(list(self.temps.iterdir()), [])
+        self.assertEqual(set(self.work.iterdir()), {self.source, self.temps, prior})
+
+    def test_dump_ir_diagnostics_and_conflicts_preserve_output(self):
+        for args in [("--check",), ("--run",), ("--dump-ast",), ("--emit-ir",)]:
+            failure = self.cli("--dump-ir", *args, self.source)
+            self.assertEqual((failure.returncode, failure.stdout), (1, b""))
+            self.assertIn(args[0].encode(), failure.stderr)
+        dry = self.cli("--dry-run", "--compiler-profile", "--dump-ir", self.source)
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn(b"--compiler-profile --dump-ir", dry.stderr)
+        self.assertNotIn(b"/program", dry.stderr)
+        self.source.write_bytes(b"fn main(){return !byte_load(0)}")
+        safe = self.cli("--dump-ir", self.source)
+        self.assertEqual((safe.returncode, safe.stderr), (0, b""))
+        self.assertIn(b"name=byte_load ", safe.stdout)
+        for source in (b"fn main(){", b"fn main(){return missing}",
+                       b"fn main(){return bytes_at(0,0)}", b"fn main(){return !byte_address(0,1)}"):
+            with self.subTest(source=source):
+                self.source.write_bytes(source)
+                checked = self.cli("--check", self.source)
+                self.assertNotEqual(checked.returncode, 0)
+                failure = self.cli("--dump-ir", self.source)
+                self.assertEqual((failure.returncode, failure.stdout, failure.stderr),
+                                 (checked.returncode, b"", checked.stderr))
+                self.assertIn(os.fsencode(self.source), failure.stderr)
+        self.assertEqual(list(self.temps.iterdir()), [])
+        self.assertEqual(set(self.work.iterdir()), {self.source, self.temps})
+
+    def test_dump_ir_relocated_reader_pins_and_output_guard(self):
+        public, assets = self.installation(installed=True)
+        wrapper = assets / WRAPPER.relative_to(ROOT)
+        reader = wrapper.parent.parent / "inspect_ir.nql"
+        source = reader.read_bytes()
+        args = (public / "nolqulc", "--backend", "canonical", "--dump-ir", self.source)
+        result = self.command(*args)
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
+        self.assertTrue(result.stdout.startswith(b"NQIL/1 "))
+        self.assertNotEqual(self.command(wrapper, self.source, reader).returncode, 0)
+        self.assertEqual(reader.read_bytes(), source)
+        reader.write_bytes(source + b"\n")
+        changed = self.command(*args)
+        self.assertEqual((changed.returncode, changed.stdout), (1, b""))
+        self.assertIn(b"IR reader source hash mismatch", changed.stderr)
+        reader.write_bytes(source)
+        sha = self.work / "sha256sum"
+        sha.write_text('#!/bin/sh\ncase "$(readlink /proc/$$/fd/0)" in\n'
+                       '  */inspect) printf "%064d  -\\n" 0; exit 0;;\n'
+                       'esac\nexec "$REAL_SHA" "$@"\n')
+        sha.chmod(0o755)
+        env = dict(self.env, REAL_SHA=shutil.which("sha256sum"),
+                   PATH=str(self.work) + os.pathsep + self.env["PATH"])
+        bad = self.command(*args, env=env)
+        self.assertEqual((bad.returncode, bad.stdout), (1, b""))
+        self.assertIn(b"IR reader executable hash mismatch", bad.stderr)
+        self.assertEqual(list(self.temps.iterdir()), [])
+
+    def test_dump_ir_terminal_cancellation_and_io_failure(self):
+        for direct in (False, True):
+            with self.subTest(direct=direct):
+                self.source.write_bytes(b"fn main(){return 7}")
+                result, _, _, finish, _ = self.controlling_terminal(
+                    inspection="--dump-ir", tostop=True, direct=direct, background=True)
+                self.assertEqual((result.returncode, result.stderr), (0, b""))
+                self.assertTrue(result.stdout.startswith(b"NQIL/1 nqaf=1 "))
+                self.assertEqual(len(result.stdout.splitlines()), 4)
+                self.assertEqual(finish["stopped"], signal.SIGTTOU)
+                self.assertEqual(finish["pending"], 0)
+                self.cancel_blocked_reader(direct=direct, inspection="--dump-ir")
+                self.assertEqual(list(self.temps.iterdir()), [])
+
+        def redirect():
+            descriptor = os.open(self.source, os.O_RDONLY)
+            os.dup2(descriptor, 1)
+            os.close(descriptor)
+
+        failed = self.cli("--dump-ir", self.source, preexec_fn=redirect)
+        self.assertEqual((failed.returncode, failed.stdout), (74, b""))
+        self.assertRegex(failed.stderr, rb"^inspect_ir\.nql:[0-9]+:[0-9]+: error\[C0R-006\]")
+        self.assertEqual(list(self.temps.iterdir()), [])
+
     def test_dump_ast_keeps_source_and_reader_private_after_relocation(self):
         public, assets = self.installation(installed=True)
         reader = assets / "bootstrap/compiler/c0/inspect_ast.nql"
@@ -587,9 +688,10 @@ class CanonicalCliTests(unittest.TestCase):
         self.assertIn(os.fsencode(remaining), result.stderr)
         self.assertEqual(list(remaining.parent.iterdir()), [remaining])
 
-    def cancel_blocked_reader(self, *, direct=False, env=None, stderr=subprocess.PIPE):
+    def cancel_blocked_reader(self, *, direct=False, env=None, stderr=subprocess.PIPE,
+                              inspection="--dump-ast"):
         self.source.write_bytes((WRAPPER.parent.parent / "inspect_ast.nql").read_bytes())
-        argv, child = self.start_cli("--dump-ast", self.source, direct=direct, env=env,
+        argv, child = self.start_cli(inspection, self.source, direct=direct, env=env,
                                      pipesize=4096, stderr=stderr)
         # The reader writes a row at a time. One page fits many rows, but
         # the next whole row cannot fit once the free tail is too short.
@@ -611,7 +713,8 @@ class CanonicalCliTests(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 4)
         out, err = child.communicate(timeout=15)
         err = err or b""
-        self.assertTrue(out.startswith(b"NQAF/15"))
+        prefix = b"NQAF/15" if inspection == "--dump-ast" else b"NQIL/1 nqaf=15"
+        self.assertTrue(out.startswith(prefix))
         self.assertGreater(len(out), capacity - 256)
         result = subprocess.CompletedProcess(argv, child.returncode, out, err)
         self.record(argv, self.work, result, signal=int(signal.SIGTERM), owned_pids=owned)
@@ -638,7 +741,7 @@ class CanonicalCliTests(unittest.TestCase):
         for direct in (False, True):
             with self.subTest(direct=direct):
                 result, start, _, finish, _ = self.controlling_terminal(
-                    dump_ast=True, tostop=True, direct=direct, background=True)
+                    inspection="--dump-ast", tostop=True, direct=direct, background=True)
                 self.assertEqual(start["foreground"], start["supervisor"])
                 self.assertEqual(finish["stopped"], signal.SIGTTOU)
                 self.assertEqual(finish["pending"], 0)
@@ -649,7 +752,7 @@ class CanonicalCliTests(unittest.TestCase):
                              (b"fn main(){return missing}", b"C0B-003")):
             self.source.write_bytes(source)
             result, start, _, finish, _ = self.controlling_terminal(
-                dump_ast=True, tostop=True, direct=True)
+                inspection="--dump-ast", tostop=True, direct=True)
             self.assertEqual((result.returncode, result.stderr), (1, b""))
             self.assertIn(code, result.stdout)
             self.assertEqual(finish["foreground_before_reclaim"], start["driver"])
@@ -739,6 +842,8 @@ class CanonicalCliTests(unittest.TestCase):
                         return False
 
                     self.await_condition(copying, "terminal relay did not start")
+                    self.assertTrue(select.select([child.stderr], [], [], 0)[0],
+                                    "warning must reach stderr before the stopped terminal")
                     diagnostics, = self.temps.glob("*/diagnostics")
                     self.assertEqual(diagnostics.read_bytes(), b"input:warning\n")
                     diagnostics.unlink()
@@ -766,7 +871,7 @@ class CanonicalCliTests(unittest.TestCase):
             '    local stage=""\n'
             '    case "$0" in\n'
             '        */compile-source.sh) stage="$source_path" ;;\n'
-            '        */nqlc) stage="$TMP_DIR/ast" ;;\n'
+            '        */nqlc) stage="$TMP_DIR/inspection" ;;\n'
             '    esac\n'
             '    [[ -f "$stage" && "$stage" == "$TMPDIR/"* ]] || return 0\n'
             '    rm -- "$stage" && ln -s . "$stage" && echo injected > "$MARKER"\n'
@@ -998,8 +1103,29 @@ class CanonicalCliTests(unittest.TestCase):
                         result = subprocess.run([*prefix, "--dump-ast", self.source], cwd=self.work,
                                                 env=env, pass_fds=(broken,), stderr=slave,
                                                 stdout=subprocess.PIPE, timeout=30)
+                        # Release the last slave. A short pause between
+                        # packets does not mean the terminal has drained.
+                        os.close(slave)
+                        slave = None
                         os.set_blocking(master, False)
-                        err = os.read(master, 4096).replace(b"\r\n", b"\n")
+                        chunks = bytearray()
+                        deadline = time.monotonic() + 3
+                        while len(chunks) < 4096:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0 or not select.select([master], [], [], remaining)[0]:
+                                self.fail("diagnostic terminal did not close")
+                            try:
+                                packet = os.read(master, min(16, 4096 - len(chunks)))
+                            except BlockingIOError:
+                                continue
+                            except OSError as exc:
+                                if exc.errno == errno.EIO:
+                                    break
+                                raise
+                            if not packet:
+                                break
+                            chunks.extend(packet)
+                        err = bytes(chunks).replace(b"\r\n", b"\n")
                         label = b"input" if direct else os.fsencode(self.source)
                         self.assertEqual(marker.exists(), fault, err)
                         self.assertEqual(err, label + b":first\n" + (b"" if fault else b"last\n"))
@@ -1009,7 +1135,8 @@ class CanonicalCliTests(unittest.TestCase):
                     finally:
                         os.close(broken)
                         os.close(master)
-                        os.close(slave)
+                        if slave is not None:
+                            os.close(slave)
 
     def test_dump_ast_cancellation_bounds_cleanup_with_stopped_stderr(self):
         for direct in (False, True):
@@ -1031,7 +1158,7 @@ class CanonicalCliTests(unittest.TestCase):
 
     def test_dump_ast_in_foreground_with_tostop(self):
         self.source.write_bytes(b"fn main(){return 7}")
-        result, start, _, finish, _ = self.controlling_terminal(dump_ast=True, tostop=True)
+        result, start, _, finish, _ = self.controlling_terminal(inspection="--dump-ast", tostop=True)
         self.assertEqual((result.returncode, result.stderr), (0, b""))
         self.assertTrue(result.stdout.startswith(b"NQAF/1 "))
         self.assertEqual(len(result.stdout.splitlines()), 4)
@@ -1158,7 +1285,8 @@ class CanonicalCliTests(unittest.TestCase):
                          stage / "compile-source.sh", assets / "bootstrap/manifest.tsv",
                          assets / "bootstrap/compiler/c0/frontend.nql",
                          assets / "bootstrap/compiler/c0/backend.nql",
-                         assets / "bootstrap/compiler/c0/inspect_ast.nql"]
+                         assets / "bootstrap/compiler/c0/inspect_ast.nql",
+                         assets / "bootstrap/compiler/c0/inspect_ir.nql"]
             protected += [stage / ("c0-" + component + suffix)
                           for component in ("frontend", "backend") for suffix in (".seed", ".sha256")]
             for index, path in enumerate(protected):
@@ -1273,17 +1401,18 @@ class CanonicalCliTests(unittest.TestCase):
         return argv, child
 
     def controlling_terminal(self, action=None, *, wait_for_foreground=False, ready_path=None,
-                             dump_ast=False, tostop=False, direct=False, background=False):
+                             inspection=None, tostop=False, direct=False, background=False):
         """An outer session owner observes the real CLI's controlling PTY."""
-        mode = "--dump-ast" if dump_ast else "--run"
+        mode = inspection or "--run"
         argv = [str(ROOT / "nqlc"), "--backend", "canonical", mode, str(self.source)]
         if direct:
             argv = [str(WRAPPER), mode, str(self.source)]
         bound_paths = [ROOT / "nqlc", ROOT / "tools/nql_c0_driver.sh", WRAPPER,
                        self.source, WRAPPER.parent / "c0-frontend.seed",
                        WRAPPER.parent / "c0-backend.seed"]
-        if dump_ast:
-            bound_paths.append(WRAPPER.parent.parent / "inspect_ast.nql")
+        if inspection:
+            reader = "inspect_ast.nql" if inspection == "--dump-ast" else "inspect_ir.nql"
+            bound_paths.append(WRAPPER.parent.parent / reader)
         session_utility = shutil.which("setsid", path=self.env["PATH"])
         if session_utility:
             bound_paths.append(Path(session_utility))
@@ -1406,7 +1535,7 @@ class CanonicalCliTests(unittest.TestCase):
         opened = {master, meta_r, error_r}
         requested = acted = timed_out = False
         start = finish = observed = None
-        payload = b"Z\n" if action is None and not dump_ast else b"\x03" if action == "terminal-int" else b""
+        payload = b"Z\n" if action is None and not inspection else b"\x03" if action == "terminal-int" else b""
         deadline = time.monotonic() + 30
         try:
             while opened and time.monotonic() < deadline:

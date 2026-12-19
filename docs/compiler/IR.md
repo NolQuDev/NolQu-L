@@ -2,7 +2,12 @@
 
 ## Classification
 
-The current IR belongs to Reference Compiler R0. It is a useful semantic and
+The [experimental Core inspection view](../../bootstrap/compiler/c0/IR_INSPECTION.md)
+comes from the x86_64 backend's validated lowering tables. Use
+`./nqlc --backend canonical --dump-ir file.nql` to inspect Core slots,
+bindings and branch decisions. The dump has no importer or LLVM consumer.
+
+The exported IR described below belongs to Reference Compiler R0. It is a useful semantic and
 diagnostic artifact, but it is not yet the canonical NolQu-L Core IR and is not
 a bootstrap trust root.
 

@@ -1,0 +1,301 @@
+# Render a private NQIL/1 stream from the checked Core backend.
+# Each batch fits in [0,32768). Formatting one bounded row starts at
+# 32768. No input byte is ever used as a pointer or printed as text.
+
+fn read_exact(size: i64) -> i64 {
+    let pos = 0
+    while pos < size {
+        let n = input_read(pos, size - pos)
+        if !n { return 0 }
+        pos = pos + n
+    }
+    return 1
+}
+
+fn u16(pos: i64) -> i64 {
+    return byte_load(pos) + byte_load(pos + 1) * 256
+}
+
+fn u32(pos: i64) -> i64 {
+    return u16(pos) + u16(pos + 2) * 65536
+}
+
+fn text(pos: i64, value: bytes) -> i64 {
+    let i = 0
+    while i < bytes_len(value) {
+        byte_store(pos, bytes_at(value, i))
+        i = i + 1
+        pos = pos + 1
+    }
+    return pos
+}
+
+# Nonnegative fields are at most 32 bits. Write the most significant digit first.
+fn number(pos: i64, value: i64) -> i64 {
+    let divisor = 1
+    while divisor <= value / 10 { divisor = divisor * 10 }
+    while divisor > 0 {
+        byte_store(pos, 48 + value / divisor % 10)
+        pos = pos + 1
+        divisor = divisor / 10
+    }
+    return pos
+}
+
+fn field_value(pos: i64, label: bytes, value: i64) -> i64 {
+    return number(text(pos, label), value)
+}
+
+fn emit_line(end: i64) -> i64 {
+    byte_store(end, 10)
+    return output_write(32768, end + 1 - 32768)
+}
+
+fn operation(code: i64) -> bytes {
+    if code == 4 { return "load" }
+    if code == 5 { return "const" }
+    if code == 6 { return "bind" }
+    if code == 7 { return "place" }
+    if code == 8 { return "intrinsic" }
+    if code == 15 { return "add" }
+    if code == 16 { return "mul" }
+    if code == 17 { return "sub" }
+    if code == 18 { return "div.checked" }
+    if code == 20 { return "lt" }
+    if code == 21 { return "le" }
+    if code == 22 { return "gt" }
+    if code == 23 { return "ge" }
+    if code == 24 { return "eq" }
+    if code == 25 { return "ne" }
+    if code == 30 { return "init" }
+    if code == 31 { return "store" }
+    if code == 32 { return "return" }
+    if code == 33 { return "unit" }
+    if code == 34 { return "while" }
+    if code == 35 { return "end.while" }
+    if code == 36 { return "if" }
+    if code == 37 { return "else" }
+    if code == 38 { return "end.if" }
+    if code == 39 { return "function" }
+    if code == 40 { return "param" }
+    if code == 41 { return "end.function" }
+    if code == 42 { return "call" }
+    if code == 43 { return "arg" }
+    if code == 44 { return "discard" }
+    if code == 45 { return "unsafe" }
+    if code == 46 { return "end.unsafe" }
+    if code == 47 { return "neg" }
+    if code == 48 { return "and.bits" }
+    if code == 49 { return "xor.bits" }
+    if code == 50 { return "or.bits" }
+    if code == 51 { return "not.bits" }
+    if code == 52 { return "and.then" }
+    if code == 53 { return "or.else" }
+    if code == 54 { return "not" }
+    if code == 55 { return "shl" }
+    if code == 56 { return "shr" }
+    if code == 57 { return "rem.checked" }
+    if code == 58 { return "bytes" }
+    return ""
+}
+
+fn value_name(code: i64) -> bytes {
+    if code == 0 { return "none" }
+    if code == 1 { return "i64" }
+    if code == 2 { return "bytes" }
+    if code == 3 { return "never" }
+    return ""
+}
+
+fn intrinsic_name(code: i64) -> bytes {
+    if code == 513 { return "byte_load" }
+    if code == 514 { return "byte_store" }
+    if code == 515 { return "input_read" }
+    if code == 516 { return "output_write" }
+    if code == 517 { return "error_write" }
+    if code == 518 { return "arg_count" }
+    if code == 519 { return "arg_copy" }
+    if code == 520 { return "byte_address" }
+    if code == 521 { return "syscall6" }
+    if code == 522 { return "write" }
+    if code == 523 { return "bytes_len" }
+    if code == 524 { return "bytes_at" }
+    return ""
+}
+
+# Only test facts carried by a row. No links are dereferenced here.
+fn available(op: i64, version: i64) -> i64 {
+    if op == 58 { return version >= 12 }
+    if op == 57 { return version >= 11 }
+    if op >= 55 { return version >= 10 }
+    if op >= 52 { return version >= 9 }
+    if op >= 48 { return version >= 8 }
+    if op == 47 { return version >= 7 }
+    if op >= 45 { return version >= 6 }
+    if op == 44 { return version >= 4 }
+    if op == 8 or op >= 39 { return version >= 3 }
+    if op >= 34 or (op >= 20 and op <= 25) { return version >= 2 }
+    return 1
+}
+
+fn intrinsic_shape(code: i64, version: i64, arity: i64) -> i64 {
+    if code < 513 or code > 524 { return 0 }
+    if code >= 523 and version < 15 { return 0 }
+    if code == 522 and version < 12 { return 0 }
+    if code >= 518 and version < 6 { return 0 }
+    if code == 518 { return !arity }
+    if code == 519 { return arity == 3 }
+    if code == 513 or code == 522 or code == 523 { return arity == 1 }
+    return arity == 2
+}
+
+fn links(op: i64, id: i64, left: i64, right: i64, arity: i64) -> i64 {
+    if left >= id or right >= id { return 0 }
+    if op == 33 { return left and !right }
+    if op == 8 or op == 42 {
+        if !arity { return !left and !right }
+        return left and left == id - 1 and !right
+    }
+    if op == 43 { return right and right == id - 1 and left < right }
+    if op == 32 or op == 34 or op == 36 or op == 44 or op == 47 or op == 51 or op == 54 {
+        return left and left == id - 1 and !right
+    }
+    if (op >= 15 and op <= 25) or op == 30 or op == 31 or (op >= 48 and op <= 57) {
+        return left and left < right and right == id - 1
+    }
+    return !left and !right
+}
+
+# Validate the projection's domain only. The backend has already checked
+# unique ownership, source correspondence, types and frame allocation.
+fn emit_op(base: i64, id: i64, version: i64, count: i64, length: i64) -> i64 {
+    let op = byte_load(base)
+    let label = operation(op)
+    let value = byte_load(base + 1)
+    let mode = byte_load(base + 2)
+    let arity = byte_load(base + 3)
+    let slot = u16(base + 4)
+    let bottom = byte_load(base + 6)
+    let flip = byte_load(base + 7)
+    let offset = u32(base + 8)
+    let size = u32(base + 12)
+    let left = u32(base + 16)
+    let right = u32(base + 20)
+    let next = u32(base + 24)
+    let target = u32(base + 28)
+    let guard = u32(base + 32)
+    let entry = u32(base + 36)
+    if !bytes_len(label) or (id == count) != (op == 33) { return 0 }
+    if offset >= length or !size or size > length - offset { return 0 }
+    if guard > count or (guard and guard <= id) { return 0 }
+    # The final cursor can be exactly at the code limit when emission
+    # is suppressed. Version 5 can also carry either legacy entry stub.
+    if entry {
+        if entry < 220 or entry > 6291456 { return 0 }
+        if version < 5 and entry > 24000 { return 0 }
+        if version >= 3 and version != 5 and entry < 238 { return 0 }
+    }
+    if value > 3 or mode > 3 or arity > 6 or slot > 512 or bottom > 1 or flip > 1 { return 0 }
+    let call = op == 8 or op == 42
+    let variable = op == 4 or op == 6 or op == 7 or op == 40
+    let expression = op == 4 or op == 5 or call or (op >= 15 and op <= 25) or op >= 47
+    if (value != 0) != (expression or variable or op == 39) { return 0 }
+    if (slot != 0) != (expression or op == 6 or op == 40) { return 0 }
+    if !available(op, version) or !links(op, id, left, right, arity) { return 0 }
+    let statement = (op >= 30 and op <= 41 and op != 33) or (op >= 44 and op <= 46)
+    if (next != 0) != (statement and id < count - 1) { return 0 }
+    if next and (next <= id or next >= count) { return 0 }
+    # NQAF/5 can carry any of dialects 1..4. Only 3 and 4 have
+    # function delimiters. The view records the transport version.
+    if id == count - 1 and (!statement or (version >= 3 and version != 5 and op != 41)) { return 0 }
+    if (entry != 0) != (expression or op == 43) { return 0 }
+    if guard and (!expression or version < 9 or guard >= count) { return 0 }
+    if op == 5 and value != 1 { return 0 }
+    if op == 58 and value != 2 { return 0 }
+    if op == 40 and (!arity or value == 3) { return 0 }
+    if value == 2 and !(variable or op == 58 or ((op == 39 or op == 42) and version >= 14)) { return 0 }
+    if op == 40 and value == 2 and version < 14 { return 0 }
+    if call and ((value == 3) != (mode != 0) or ((mode & 2) and !arity)) { return 0 }
+    if op == 8 and (mode & 1) { return 0 }
+    if value == 3 and op != 39 and !bottom { return 0 }
+    if bottom and !left and !right and value != 3 { return 0 }
+    if flip and value != 1 { return 0 }
+    if version < 12 and value > 1 { return 0 }
+    if version < 13 and (value == 3 or mode or bottom or flip) { return 0 }
+    if flip and op != 54 and (op < 20 or op > 25) { return 0 }
+    if mode and !call { return 0 }
+    if arity and !call and op != 39 and op != 40 { return 0 }
+    if variable or op == 42 {
+        if !target or target >= count { return 0 }
+        if (op == 6 or op == 40) and target != id { return 0 }
+        if (op == 4 or op == 7) and target >= id { return 0 }
+    } else {
+        if op == 8 {
+            if !intrinsic_shape(target, version, arity) { return 0 }
+        } else {
+            if target { return 0 }
+        }
+    }
+
+    let pos = text(number(32768, id), " ")
+    pos = text(pos, label)
+    if value { pos = text(text(pos, " type="), value_name(value)) }
+    if slot { pos = field_value(pos, " slot=", slot) }
+    if variable { pos = field_value(pos, " binding=", target) }
+    if op == 42 { pos = field_value(pos, " function=", target) }
+    if op == 8 { pos = text(text(pos, " name="), intrinsic_name(target)) }
+    if call or op == 39 { pos = field_value(pos, " argc=", arity) }
+    if op == 40 { pos = field_value(pos, " index=", arity) }
+    if left { pos = field_value(pos, " left=", left) }
+    if right { pos = field_value(pos, " right=", right) }
+    if next { pos = field_value(pos, " next=", next) }
+    if guard { pos = field_value(pos, " guard=", guard) }
+    if mode & 1 { pos = text(pos, " noreturn") }
+    if mode & 2 { pos = text(pos, " divergent-args") }
+    if bottom { pos = text(pos, " has-bottom") }
+    if flip {
+        if op == 54 { pos = text(pos, " folded") }
+        else { pos = text(pos, " inverted") }
+    }
+    if entry { pos = field_value(pos, " entry=", entry) }
+    pos = field_value(pos, " span=", offset)
+    emit_line(field_value(pos, "+", size))
+    return 1
+}
+
+fn inspect() -> i64 {
+    if !read_exact(16) { return 0 }
+    if byte_load(0) != 78 or byte_load(1) != 81 or byte_load(2) != 73 or byte_load(3) != 76 { return 0 }
+    if byte_load(4) != 1 or byte_load(5) != 40 { return 0 }
+    let version = byte_load(6)
+    let profile = byte_load(7)
+    let count = u32(8)
+    let length = u32(12)
+    if !version or version > 15 or profile > 1 { return 0 }
+    if count < 3 or count > 65536 or !length or length > 262144 { return 0 }
+    if version < 5 and (profile or count > 512 or length > 8192) { return 0 }
+    let pos = field_value(32768, "NQIL/1 nqaf=", version)
+    pos = field_value(pos, " profile=", profile)
+    pos = field_value(pos, " source=", length)
+    emit_line(field_value(pos, " ops=", count))
+    let id = 1
+    while id <= count {
+        let batch = count - id + 1
+        if batch > 819 { batch = 819 }
+        if !read_exact(batch * 40) { return 0 }
+        let base = 0
+        while base < batch * 40 {
+            if !emit_op(base, id, version, count, length) { return 0 }
+            base = base + 40
+            id = id + 1
+        }
+    }
+    return !input_read(0, 1)
+}
+
+fn main() -> i64 {
+    if inspect() { return 0 }
+    let end = text(32768, "c0-ir: invalid or incomplete NQIL stream\n")
+    error_write(32768, end - 32768)
+    return 1
+}

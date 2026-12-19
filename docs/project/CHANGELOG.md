@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Inspect checked types, resolved calls, frame slots and branch decisions with
+  [`nqlc --backend canonical --dump-ir`](../../bootstrap/compiler/c0/IR_INSPECTION.md).
+  The experimental driver only runs the pinned reader. Generation checks
+  now compare resolved loads with the machine code emitted by B and C.
+
 - Inspect the validated Core tree with
   [`nqlc --backend canonical --dump-ast`](../../bootstrap/compiler/c0/AST_INSPECTION.md).
   The pinned reader is built from NolQu-L source on demand. Its text

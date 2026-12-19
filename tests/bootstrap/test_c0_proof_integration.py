@@ -21,6 +21,7 @@ REQUIRED_SELECTORS = (
     "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries",
     "test_c0_signatures.SignatureTests.test_generation_signature_contract",
     "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract",
+    "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract",
 )
 
 

@@ -111,6 +111,11 @@ It also checks semantics and shows the
 [actual NQAF records](../../bootstrap/compiler/c0/AST_INSPECTION.md) on
 stdout. The default command keeps the reference outline.
 
+For resolved operations, run `nqlc --backend canonical --dump-ir file.nql`.
+Follow [the lowering example](../../bootstrap/compiler/c0/IR_INSPECTION.md)
+to read bindings, frame slots and guards. Use either dump without `-o`,
+`--check` or `--run`. The default R0 IR and LLVM bridge remain separate.
+
 Show versions:
 
 ```bash
