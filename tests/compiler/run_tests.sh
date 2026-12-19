@@ -10,6 +10,8 @@ export ROOT_DIR
 "$ROOT_DIR/tests/shared/run_suite.sh" "$ROOT_DIR/tests/compiler/toolchain_cli.sh"
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/compiler/test_canonical_cli.py" -v
 printf 'PASS canonical-cli-backend\n'
+python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/compiler/test_canonical_ast.py" -v
+printf 'PASS canonical-ast-reader\n'
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/compiler/test_canonical_project.py" -v
 printf 'PASS canonical-project-backend\n'
 "$ROOT_DIR/tests/shared/run_suite.sh" "$ROOT_DIR/tests/compiler/regression.sh"

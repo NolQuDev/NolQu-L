@@ -1,0 +1,210 @@
+# Read the backend-checked NQAF stream for canonical --dump-ast.
+# The driver validates the program first. Never evaluate user code or echo
+# source bytes. The default arena holds input [0,32768) and one output row
+# at 32768. A short read is not EOF. All variable sizes are checked first.
+
+fn read_exact(size: i64) -> i64 {
+    let pos = 0
+    while pos < size {
+        let n = input_read(pos, size - pos)
+        if !n { return 0 }
+        pos = pos + n
+    }
+    return 1
+}
+
+fn u16(pos: i64) -> i64 {
+    return byte_load(pos) + byte_load(pos + 1) * 256
+}
+
+fn u32(pos: i64) -> i64 {
+    return u16(pos) + u16(pos + 2) * 65536
+}
+
+fn node_field(base: i64, width: i64, field: i64) -> i64 {
+    if width == 16 { return u16(base + field * 2) }
+    return u32(base + field * 4)
+}
+
+fn text(pos: i64, value: bytes) -> i64 {
+    let i = 0
+    while i < bytes_len(value) {
+        byte_store(pos, bytes_at(value, i))
+        i = i + 1
+        pos = pos + 1
+    }
+    return pos
+}
+
+# Nonnegative fields are at most 32 bits. Write the most significant digit first.
+fn number(pos: i64, value: i64) -> i64 {
+    let divisor = 1
+    while divisor <= value / 10 { divisor = divisor * 10 }
+    while divisor > 0 {
+        byte_store(pos, 48 + value / divisor % 10)
+        pos = pos + 1
+        divisor = divisor / 10
+    }
+    return pos
+}
+
+fn field_value(pos: i64, label: bytes, value: i64) -> i64 {
+    return number(text(pos, label), value)
+}
+
+fn emit_line(end: i64) -> i64 {
+    byte_store(end, 10)
+    return output_write(32768, end + 1 - 32768)
+}
+
+fn label_for(kind: i64) -> bytes {
+    if kind == 4 { return "Identifier" }
+    if kind == 5 { return "Decimal" }
+    if kind == 15 { return "Add" }
+    if kind == 16 { return "Multiply" }
+    if kind == 17 { return "Subtract" }
+    if kind == 18 { return "Divide" }
+    if kind == 20 { return "Less" }
+    if kind == 21 { return "LessEqual" }
+    if kind == 22 { return "Greater" }
+    if kind == 23 { return "GreaterEqual" }
+    if kind == 24 { return "Equal" }
+    if kind == 25 { return "NotEqual" }
+    if kind == 30 { return "Let" }
+    if kind == 31 { return "Assign" }
+    if kind == 32 { return "Return" }
+    if kind == 33 { return "Unit" }
+    if kind == 34 { return "While" }
+    if kind == 35 { return "EndWhile" }
+    if kind == 36 { return "If" }
+    if kind == 37 { return "Else" }
+    if kind == 38 { return "EndIf" }
+    if kind == 39 { return "Function" }
+    if kind == 40 { return "Parameter" }
+    if kind == 41 { return "EndFunction" }
+    if kind == 42 { return "Call" }
+    if kind == 43 { return "Argument" }
+    if kind == 44 { return "CallStatement" }
+    if kind == 45 { return "Unsafe" }
+    if kind == 46 { return "EndUnsafe" }
+    if kind == 47 { return "Negate" }
+    if kind == 48 { return "BitAnd" }
+    if kind == 49 { return "BitXor" }
+    if kind == 50 { return "BitOr" }
+    if kind == 51 { return "BitNot" }
+    if kind == 52 { return "And" }
+    if kind == 53 { return "Or" }
+    if kind == 54 { return "Not" }
+    if kind == 55 { return "ShiftLeft" }
+    if kind == 56 { return "ShiftRight" }
+    if kind == 57 { return "Remainder" }
+    if kind == 58 { return "Bytes" }
+    return ""
+}
+
+fn emit_node(base: i64, width: i64, id: i64, version: i64, length: i64, count: i64) -> i64 {
+    let kind = byte_load(base)
+    let flags = byte_load(base + 1)
+    let label = label_for(kind)
+    if !bytes_len(label) { return 0 }
+    if (id == count) != (kind == 33) { return 0 }
+    let offset = node_field(base, width, 1)
+    let span = node_field(base, width, 2)
+    let left = node_field(base, width, 3)
+    let right = node_field(base, width, 4)
+    let next = node_field(base, width, 5)
+    if offset >= length or !span or span > length - offset { return 0 }
+    if left > count or right > count or next > count { return 0 }
+    let result_offset = 0
+    let result_span = 0
+    if width == 16 {
+        if flags or u32(base + 12) { return 0 }
+    } else {
+        if u16(base + 2) { return 0 }
+        result_offset = u32(base + 24)
+        result_span = u32(base + 28)
+        if kind == 39 and flags {
+            if version < 13 or flags > 3 or (version == 13 and flags != 1) { return 0 }
+            if result_offset >= length or result_span < 3 or result_span > length - result_offset { return 0 }
+        } else {
+            if result_offset or result_span { return 0 }
+            if flags and !(kind == 40 and version >= 14 and (flags == 2 or flags == 3)) { return 0 }
+        }
+    }
+    let pos = text(text(number(32768, id), " "), label)
+    pos = field_value(pos, " kind=", kind)
+    pos = field_value(pos, " flags=", flags)
+    pos = field_value(pos, " span=", offset)
+    pos = field_value(pos, "+", span)
+    pos = field_value(pos, " left=", left)
+    pos = field_value(pos, " right=", right)
+    pos = field_value(pos, " next=", next)
+    pos = field_value(pos, " result=", result_offset)
+    emit_line(field_value(pos, "+", result_span))
+    return 1
+}
+
+fn inspect() -> i64 {
+    if !read_exact(16) { return 0 }
+    if byte_load(0) != 78 or byte_load(1) != 81 or byte_load(2) != 65 or byte_load(3) != 70 { return 0 }
+    let version = byte_load(4)
+    let width = byte_load(5)
+    if !version or version > 15 or u16(6) { return 0 }
+    let length = u16(8)
+    let count = u16(10)
+    let root = u16(12)
+    let tokens = u16(14)
+    let dialect = version
+    let profile = 0
+    if version < 5 {
+        if width != 16 or length > 8192 or count > 512 or tokens > 512 { return 0 }
+    } else {
+        if width != 32 { return 0 }
+        length = u32(8)
+        count = u32(12)
+        if !read_exact(16) { return 0 }
+        root = u32(0)
+        tokens = u32(4)
+        dialect = byte_load(8)
+        profile = byte_load(9)
+        if length > 262144 or count > 65536 or tokens > 65536 { return 0 }
+        if !dialect or dialect >= version or (version > 5 and dialect != version - 1) { return 0 }
+        if profile > 1 or u16(10) or u32(12) { return 0 }
+    }
+    if !length or !count or root != count or !tokens { return 0 }
+    let remaining = length
+    while remaining > 0 {
+        let size = remaining
+        if size > 32768 { size = 32768 }
+        if !read_exact(size) { return 0 }
+        remaining = remaining - size
+    }
+    let pos = field_value(32768, "NQAF/", version)
+    pos = field_value(pos, " dialect=", dialect)
+    pos = field_value(pos, " profile=", profile)
+    pos = field_value(pos, " source=", length)
+    pos = field_value(pos, " tokens=", tokens)
+    pos = field_value(pos, " nodes=", count)
+    emit_line(field_value(pos, " root=", root))
+
+    let id = 1
+    while id <= count {
+        let size = (count - id + 1) * width
+        if size > 32768 { size = 32768 }
+        if !read_exact(size) { return 0 }
+        let base = 0
+        while base < size {
+            if !emit_node(base, width, id, version, length, count) { return 0 }
+            base = base + width
+            id = id + 1
+        }
+    }
+    return !input_read(0, 1)
+}
+
+fn main() -> i64 {
+    if inspect() { return 0 }
+    let end = text(32768, "c0-ast: invalid or incomplete NQAF stream\n")
+    error_write(32768, end - 32768)
+    return 1
+}

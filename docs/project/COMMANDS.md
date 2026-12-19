@@ -106,6 +106,10 @@ Warnings currently include trailing whitespace, TODO/FIXME comments, missing
 final newline, and pedantic style warnings such as long lines and tab
 indentation. `--dump-ast` first validates the input with the frontend and only
 prints a textual source-structure dump when the source checks cleanly.
+For the experimental Core use `nqlc --backend canonical --dump-ast file.nql`.
+It also checks semantics and shows the
+[actual NQAF records](../../bootstrap/compiler/c0/AST_INSPECTION.md) on
+stdout. The default command keeps the reference outline.
 
 Show versions:
 
