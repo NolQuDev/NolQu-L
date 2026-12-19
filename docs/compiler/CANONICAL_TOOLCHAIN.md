@@ -119,6 +119,21 @@ Inspection adds two compiler invocations and one reader execution. The
 optional `--compiler-profile` flag applies to the inspected source.
 Use `--dump-ast` separately from `--check`, `-o` and `--run`.
 
+## Inspect Core lowering
+
+```sh
+./nqlc --backend canonical --dump-ir examples/canonical/ready.nql
+```
+
+Use the option parser above to trace bindings, checked types and frame
+slots. For a folded `!`, run the [comparison example](../../bootstrap/compiler/c0/IR_INSPECTION.md#reading-a-dump).
+The folded `not` row carries the link to the short-circuit guard.
+The text describes
+the matched x86_64 code generator. It has no public import contract.
+The checks, reader pins and terminal behavior follow the same policy
+as the AST dump. Choose one dump per invocation. `--emit-ir` remains an
+R0 operation. Core inspection produces no executable at the destination.
+
 ## Native Arguments And Files
 
 [`native_cat.nql`](../../examples/canonical/native_cat.nql) is a real standalone

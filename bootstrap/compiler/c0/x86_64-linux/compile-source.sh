@@ -17,21 +17,36 @@ if [[ "${1:-}" == --compiler-profile ]]; then
     profile=1
     shift
 fi
-dump_ast=0
-if [[ "${1:-}" == --dump-ast ]]; then
-    dump_ast=1
+inspect=0
+label=""
+case "${1:-}" in
+    --dump-ast)
+        label=AST
+        reader_name=inspect_ast.nql
+        reader_source=95ffc3cb0b382f2e4f532515dd8ccbc51be88257b6b96d680076ed99aa5744f4
+        reader_image=b21b21dbe52404ca183f0fc5afe3da8b5cdc39ac161526e569e2d1e585bee57d
+        ;;
+    --dump-ir)
+        label=IR
+        reader_name=inspect_ir.nql
+        reader_source=468deb5cf3e742bd7f568a3cdab7dbdc0e1ce698f12f9457af8516b6e9b77106
+        reader_image=13a42de2fe9e29369ba7e575cf4b7b6926ec5246e45e234710638d3d9e15ae21
+        ;;
+esac
+if [[ -n "$label" ]]; then
+    inspect=1
+    inspector="$SCRIPT_DIR/../$reader_name"
     shift
 fi
-[[ $# == "$((2 - dump_ast))" && "$1" != --* && "${2:-}" != --* ]] || \
-    fail 'usage: compile-source.sh [--compiler-profile] <input.nql> <output> | [--compiler-profile] --dump-ast <input.nql>'
+[[ $# == "$((2 - inspect))" && "$1" != --* && "${2:-}" != --* ]] || \
+    fail 'usage: compile-source.sh [--compiler-profile] <input.nql> <output> | [--compiler-profile] (--dump-ast|--dump-ir) <input.nql>'
 input="$1"
 output="${2:-}"
 [[ "$input" == *.nql ]] || fail "input '$input' is not a NolQu-L .nql file"
 [[ -f "$input" && -r "$input" ]] || fail "cannot read source '$input'"
-inspector="$SCRIPT_DIR/../inspect_ast.nql"
 protected_paths=("$input" "$0" "$SCRIPT_DIR/compile-source.sh" "$ROOT_DIR/bootstrap/manifest.tsv"
                  "$SCRIPT_DIR"/c0-{frontend,backend}.{seed,sha256}
-                 "$SCRIPT_DIR"/../{frontend,backend}.nql "$inspector")
+                 "$SCRIPT_DIR"/../{frontend,backend,inspect_ast,inspect_ir}.nql)
 check_output() {
     local protected resolved protected_resolved
     [[ ! -d "$output" ]] || fail "output '$output' is a directory"
@@ -42,7 +57,7 @@ check_output() {
             fail "output would replace '$protected'"
     done
 }
-if [[ "$dump_ast" == 0 ]]; then
+if [[ "$inspect" == 0 ]]; then
     output_dir="$(dirname -- "$output")"
     [[ -d "$output_dir" ]] || fail "output directory '$output_dir' does not exist"
     check_output
@@ -102,7 +117,7 @@ cleanup() {
         if ! rm -f -- "$work/module.nqaf" "$work/source.nqsc" 2>/dev/null; then
             notes+=("c0-source: error: cannot remove '$work/module.nqaf' or '$work/source.nqsc'")
         fi
-        if [[ "$dump_ast" == 1 ]] && ! rm -f -- "$work/reader.err" 2>/dev/null; then
+        if [[ "$inspect" == 1 ]] && ! rm -f -- "$work/reader.err" 2>/dev/null; then
             notes+=("c0-source: error: cannot remove '$work/reader.err'")
         fi
         if ! rmdir -- "$work" 2>/dev/null; then
@@ -124,7 +139,7 @@ deliver() {
     trap - TTOU
     registering=1
     if [[ "$1" == copy ]]; then
-        command cat -- "$source_path" 2>/dev/null &
+        command cat -- "$scratch" 2>/dev/null &
     else
         "$@" &
     fi
@@ -144,7 +159,7 @@ run_stage() {
     registering=1
     # Redirect only the child. Cancellation can run cleanup from wait,
     # and any cleanup failure must still reach the original caller.
-    if [[ "$reader_stage" == 1 || ( "$dump_ast" == 1 && -t 2 ) ]]; then
+    if [[ "$reader_stage" == 1 || ( "$inspect" == 1 && -t 2 ) ]]; then
         capture=1
         "$@" <&0 2> "$work/reader.err" &
     else
@@ -185,7 +200,7 @@ reader_diagnostics() {
         left=$((left - ${#line}))
         ((left >= 0)) || return 74
         if [[ "$reader_stage" == 1 && "$line" == input:* ]]; then
-            line="inspect_ast.nql:${line#input:}"
+            line="$reader_name:${line#input:}"
         fi
         printf '%s\n' "$line" >&2 || return 74
     done < "$work/reader.err" || return 74
@@ -198,7 +213,7 @@ supervised=1
 # Defer signals until newly allocated paths have been registered for cleanup.
 registering=1
 work="$(mktemp -d -- "${TMPDIR:-/tmp}/c0-source.XXXXXX")" || fail 'cannot create temporary workspace'
-if [[ "$dump_ast" == 1 ]]; then
+if [[ "$inspect" == 1 ]]; then
     temp="$work/inspect"
 else
     temp="$(mktemp -- "$output_dir/.c0-source.XXXXXX")" || fail 'cannot create temporary executable'
@@ -220,7 +235,14 @@ run_owned head -c 262145 -- "$input" >> "$source_path" || {
     if [[ "$profile" == 0 && "$copy_status" == 1 ]]; then exit 74; fi
     exit "$copy_status"
 }
-run_owned "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$source_path" > "$work/module.nqaf" || exit $?
+if [[ "$label" == IR ]]; then
+    # Only the driver selects the private projection. The source remains
+    # subject to the same frontend, profile limits and framing checks.
+    printf 'NQIV' > "$work/module.nqaf" || exit 74
+    run_owned "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$source_path" >> "$work/module.nqaf" || exit $?
+else
+    run_owned "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$source_path" > "$work/module.nqaf" || exit $?
+fi
 # A valid source has at least four bytes. Check the same private bytes
 # consumed by the frontend, after it has diagnosed short or malformed input.
 # Its internal NQSC framing must never select a profile for a plain .nql.
@@ -228,33 +250,39 @@ if [[ "$profile" == 0 ]]; then
     IFS= LC_ALL=C read -r -n 4 -d '' prefix < "$source_path" || fail 'cannot read source prefix'
     [[ "$prefix" != NQSC ]] || fail 'remove the internal NQSC header and use --compiler-profile'
 fi
-if [[ "$dump_ast" == 1 ]]; then
-    # Keep the exact checked stream. The user's executable never reaches disk.
-    run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$work/module.nqaf" > /dev/null || exit $?
+if [[ "$inspect" == 1 ]]; then
+    # AST retains the checked frontend stream. IR retains only the
+    # validated backend projection. Neither path saves the user's ELF.
+    if [[ "$label" == IR ]]; then
+        view="$source_path"
+        scratch="$work/module.nqaf"
+        run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$scratch" > "$view" || exit $?
+    else
+        view="$work/module.nqaf"
+        scratch="$source_path"
+        run_owned "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$view" > /dev/null || exit $?
+    fi
 
-    # Build the reader with the same pair, reusing the private staging file.
-    # Only this pinned reader may run. Updating either pin requires reviewing
-    # the reader and reproducing its ELF with the matching Core generations.
-    [[ -f "$inspector" && ! -L "$inspector" ]] || fail 'missing AST reader source'
-    actual="$(sha256sum 2>/dev/null < "$inspector")" || fail 'cannot hash AST reader source'
-    [[ "${actual%% *}" == 95ffc3cb0b382f2e4f532515dd8ccbc51be88257b6b96d680076ed99aa5744f4 ]] || \
-        fail 'AST reader source hash mismatch'
-    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$inspector" > "$source_path" || exit $?
-    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$source_path" > "$temp" || exit $?
-    actual="$(sha256sum 2>/dev/null < "$temp")" || fail 'cannot hash AST reader executable'
-    [[ "${actual%% *}" == b21b21dbe52404ca183f0fc5afe3da8b5cdc39ac161526e569e2d1e585bee57d ]] || \
-        fail 'AST reader executable hash mismatch'
-    run_owned chmod 0700 "$temp" || fail 'cannot mark AST reader executable'
+    # Build the selected reader with this same pair. Updating either pin
+    # requires review and reproduction with the matching Core generations.
+    [[ -f "$inspector" && ! -L "$inspector" ]] || fail "missing $label reader source"
+    actual="$(sha256sum 2>/dev/null < "$inspector")" || fail "cannot hash $label reader source"
+    [[ "${actual%% *}" == "$reader_source" ]] || fail "$label reader source hash mismatch"
+    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-frontend.seed" < "$inspector" > "$scratch" || exit $?
+    run_reader_stage "${runner[@]}" "$SCRIPT_DIR/c0-backend.seed" < "$scratch" > "$temp" || exit $?
+    actual="$(sha256sum 2>/dev/null < "$temp")" || fail "cannot hash $label reader executable"
+    [[ "${actual%% *}" == "$reader_image" ]] || fail "$label reader executable hash mismatch"
+    run_owned chmod 0700 "$temp" || fail "cannot mark $label reader executable"
     if [[ -t 1 ]]; then
         # The reader has a separate process group for cancellation. Relay
         # terminal output from the original job and respect its TOSTOP policy.
-        run_reader_stage "${runner[@]}" "$temp" < "$work/module.nqaf" > "$source_path" || exit $?
+        run_reader_stage "${runner[@]}" "$temp" < "$view" > "$scratch" || exit $?
         if ! deliver copy; then
             copy_failed=1
             exit 74
         fi
     else
-        run_reader_stage "${runner[@]}" "$temp" < "$work/module.nqaf" || exit $?
+        run_reader_stage "${runner[@]}" "$temp" < "$view" || exit $?
     fi
     exit 0
 fi

@@ -19,7 +19,18 @@ fn main() {
     let ok = 1
     let error = 1
 
-    while got * (count < 2359329) {
+    # Preserve the original full-sized read for NQAF, including packet
+    # pipes. Only the private NQIV request shifts bytes already received.
+    while got * (count < 4) {
+        got = input_read(count, 2359329 - count)
+        count = count + got
+    }
+    byte_store(6820184, (4 <= count) * (byte_load(0) == 78) * (byte_load(1) == 81) * (byte_load(2) == 73) * (byte_load(3) == 86))
+    count = count - 4 * byte_load(6820184)
+    while byte_load(6820184) * (pos < count) {
+        byte_store(pos, byte_load(pos + 4))
+        pos = pos + 1
+    }    while got * (count < 2359329) {
         got = input_read(count, 2359329 - count)
         count = count + got
     }
@@ -4198,10 +4209,106 @@ fn main() {
     byte_store(index + 3, 100)
     byte_store(index + 4, 6)
     byte_store(index + 48, 16)
-    output_write(8388608, left * ok)
-    while active {
+    ch = byte_load(6820184) == 0
+    output_write(8388608, left * ok * ch)
+    while active * ch {
         output_write(14680064, right)
         active = 0
+    }
+
+    # NQIL/1 is a read-only projection after successful lowering. Reuse
+    # the finished ELF storage. Assign every byte, including zero fields.
+    # Maximum size is 16 + 40 * 65536. No native pointers or user strings.
+    active = ok * byte_load(6820184)
+    while active {
+        byte_store(8388608, 78)
+        byte_store(8388609, 81)
+        byte_store(8388610, 73)
+        byte_store(8388611, 76)
+        byte_store(8388612, 1)
+        byte_store(8388613, 40)
+        byte_store(8388614, byte_load(4))
+        byte_store(8388615, byte_load(25) * byte_load(6820040))
+        byte_store(8388616, nodes)
+        byte_store(8388617, nodes / 256)
+        byte_store(8388618, nodes / 65536)
+        byte_store(8388619, 0)
+        byte_store(8388620, got)
+        byte_store(8388621, got / 256)
+        byte_store(8388622, got / 65536)
+        byte_store(8388623, 0)
+        active = 0
+    }
+    pos = 1
+    while ok * byte_load(6820184) * (pos <= nodes) {
+        index = got + pos * byte_load(6820041)
+        kind = byte_load(index)
+        start = 8388624 + (pos - 1) * 40
+        left = 2494464 + (pos - 1) * 4
+        right = 2756608 + (pos - 1) * 16
+        # Split the identifier into load, declaration, destination.
+        # Resolve calls by tag before examining the numeric target.
+        temp = byte_load(2363391 + pos) * (kind == 4)
+        ch = (kind == 42) * (byte_load(right + 8) == 2)
+        byte_store(start, kind + (temp != 0) + temp - 34 * ch)
+        # Every value before /12 is i64. Prefix links carry no value.
+        active = (kind == 4) + (kind == 5) + (15 <= kind) * (kind <= 25) + (kind == 40) + (kind == 42) + (47 <= kind) * (kind <= 58)
+        next = active * ((byte_load(4) < 12) + byte_load(8191999 + pos))
+        next = next + (kind == 39) * (1 + (byte_load(index + 1) == 2) + 2 * (byte_load(index + 1) == 1))
+        byte_store(start + 1, next)
+        byte_store(start + 2, (kind == 42) * byte_load(8257535 + pos))
+        byte_store(start + 3, ((kind == 39) + (kind == 40) + (kind == 42)) * byte_load(3805183 + pos))
+        ch = 6029312 + (pos - 1) * 2
+        byte_store(start + 4, active * (temp != 2) * byte_load(ch))
+        byte_store(start + 5, active * (temp != 2) * byte_load(ch + 1))
+        byte_store(start + 6, (13 <= byte_load(4)) * byte_load(index + 2))
+        byte_store(start + 7, (13 <= byte_load(4)) * byte_load(index + 3))
+        # Widen the five verified fields. High bytes of narrow fields
+        # read only inside the same record, then mask to zero.
+        length = byte_load(6820043)
+        byte_store(start + 8, byte_load(index + 2 * length + 0))
+        byte_store(start + 9, byte_load(index + 2 * length + 1))
+        byte_store(start + 10, byte_load(index + 2 * length + 2) * byte_load(6820040))
+        byte_store(start + 11, byte_load(index + 2 * length + 3) * byte_load(6820040))
+        byte_store(start + 12, byte_load(index + 4 * length + 0))
+        byte_store(start + 13, byte_load(index + 4 * length + 1))
+        byte_store(start + 14, byte_load(index + 4 * length + 2) * byte_load(6820040))
+        byte_store(start + 15, byte_load(index + 4 * length + 3) * byte_load(6820040))
+        byte_store(start + 16, byte_load(index + 6 * length + 0))
+        byte_store(start + 17, byte_load(index + 6 * length + 1))
+        byte_store(start + 18, byte_load(index + 6 * length + 2) * byte_load(6820040))
+        byte_store(start + 19, byte_load(index + 6 * length + 3) * byte_load(6820040))
+        byte_store(start + 20, byte_load(index + 8 * length + 0))
+        byte_store(start + 21, byte_load(index + 8 * length + 1))
+        byte_store(start + 22, byte_load(index + 8 * length + 2) * byte_load(6820040))
+        byte_store(start + 23, byte_load(index + 8 * length + 3) * byte_load(6820040))
+        byte_store(start + 24, byte_load(index + 10 * length + 0))
+        byte_store(start + 25, byte_load(index + 10 * length + 1))
+        byte_store(start + 26, byte_load(index + 10 * length + 2) * byte_load(6820040))
+        byte_store(start + 27, byte_load(index + 10 * length + 3) * byte_load(6820040))
+        # Only the roles below own a target. Other payloads are private.
+        active = (kind == 4) + (kind == 40)
+        ch = left * active + (right + 4) * (kind == 42) + 8384640 * (active + (kind == 42) == 0)
+        byte_store(start + 28, byte_load(ch + 0))
+        byte_store(start + 29, byte_load(ch + 1))
+        byte_store(start + 30, byte_load(ch + 2))
+        byte_store(start + 31, byte_load(ch + 3))
+        # Guard owner for a short-circuit LHS and first expression byte.
+        ch = 7929856 + (pos - 1) * 4
+        byte_store(start + 32, byte_load(ch + 0))
+        byte_store(start + 33, byte_load(ch + 1))
+        byte_store(start + 34, byte_load(ch + 2))
+        byte_store(start + 35, byte_load(ch + 3))
+        ch = 5767168 + (pos - 1) * 4
+        byte_store(start + 36, byte_load(ch + 0))
+        byte_store(start + 37, byte_load(ch + 1))
+        byte_store(start + 38, byte_load(ch + 2))
+        byte_store(start + 39, byte_load(ch + 3))
+        pos = pos + 1
+    }
+    while ok * byte_load(6820184) {
+        output_write(8388608, 16 + 40 * nodes)
+        byte_store(6820184, 0)
     }
 
     # Compiler diagnostic constants, in the same existing BSS region.

@@ -7,15 +7,33 @@ was published on 2026-10-29 from
 `26ad9b80b5a3164a20854ce3e3798642fba3f15e`. This does not promote Stable,
 Full Compiler, formal self-hosting or whole-language security qualification.
 
+## Core IR projection qualification
+
+Run the four [lowering tests](../../tests/bootstrap/test_c0_lowering.py)
+after the byte access suite. Require the complete verbose transcript
+and one `PASS c0-lowering` before reporting capacity success. Check the
+identities of the suite, reader source, generation runner, gate and
+both example inputs (`native_cat.nql` and `ready.nql`). Changing or
+removing either example invalidates a cached result. Keep
+all 52 previous selectors in order and insert the lowering contract after
+byte access. Require the full 53 from each fresh B and C pair. Each pair
+rebuilds the reader and checks the image digest, both profiles, shadowed
+calls, bottom, fused negation and actual x86_64 load offsets.
+
+The `ir_projection_verified` flag covers this bounded probe. Metadata
+alone leaves it false. Run the independent CLI and fresh SDK tests for
+driver behavior, output protection and reader failures. The view does
+not qualify a public IR format, a general optimizer or self-hosting.
+
 ## C0.42 byte access qualification
 
 Run the eight [byte access tests](../../tests/bootstrap/test_c0_byte_access.py)
 after the signature suite and before the capacity success marker. Require
 one `PASS c0-byte-access` after the suite succeeds. Check the source
 digest of the suite as well as the producer and shell gate. Both B and C
-must report 52 named successes in order, inserting the access contract
-immediately after the signature contract. Preserve the earlier 51 and all
-lifecycle requirements below. Metadata leaves `byte_access_verified` false.
+must retain the 52-selector byte access sequence within the current
+inventory, with the access contract immediately after the signature
+contract. Preserve all lifecycle requirements below. Metadata leaves `byte_access_verified` false.
 
 Check both profiles of the [option parser](../../examples/canonical/ready.nql).
 Exercise no arguments, a match, an empty argument, prefix and case mismatches,

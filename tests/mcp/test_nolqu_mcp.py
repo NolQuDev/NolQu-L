@@ -25,7 +25,15 @@ C040_GENERATION_SELECTORS = (
 C041_SIGNATURE_SELECTOR = "test_c0_signatures.SignatureTests.test_generation_signature_contract"
 C042_ACCESS_SELECTOR = "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract"
 C041_GENERATION_ADDITIONS = (*C040_GENERATION_SELECTORS, C041_SIGNATURE_SELECTOR)
+IR_PROJECTION_SELECTOR = "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract"
 C042_GENERATION_ADDITIONS = (*C041_GENERATION_ADDITIONS, C042_ACCESS_SELECTOR)
+CORE_GENERATION_ADDITIONS = (*C042_GENERATION_ADDITIONS, IR_PROJECTION_SELECTOR)
+LOWERING_METHODS = (
+    "test_generation_lowering_contract",
+    "test_versions_batches_and_unsafe_boundaries",
+    "test_failures_still_require_backend_validation",
+    "test_reader_rejects_malformed_views",
+)
 ACCESS_METHODS = (
     "test_generation_byte_access_contract",
     "test_shadowing_is_independent_and_preserves_older_calls",
@@ -88,7 +96,7 @@ def gate_transcript(gate):
     assert gate == "c0_capacity"
     return "".join(unittest_transcript(fixture_selectors(part)) for part in (
         "capacity_frontend", "capacity_backend", "compiler_profile", "shifts", "remainder",
-        "static_bytes_frontend", "static_bytes", "never_frontend", "never", "signatures", "byte_access",
+        "static_bytes_frontend", "static_bytes", "never_frontend", "never", "signatures", "byte_access", "lowering",
         "component_generations"))
 
 
@@ -426,7 +434,7 @@ class NolQuMcpCoreTests(unittest.TestCase):
             "c0_frontend": "PASS c0-frontend\n",
             "c0_backend": ("PASS c0-control-flow\nPASS c0-functions\nPASS c0-return-flow\nPASS c0-unary-negation\nPASS c0-bitwise\nPASS c0-short-circuit\nPASS c0-runtime-io\n"
                            "PASS c0-capacity-backend\nPASS c0-native-os\nPASS c0-backend\n"),
-            "c0_capacity": "PASS c0-shifts\nPASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-capacity\nPASS c0-component-generations\n",
+            "c0_capacity": "PASS c0-shifts\nPASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-lowering\nPASS c0-capacity\nPASS c0-component-generations\n",
         }
         name = pathlib.Path(command[-1]).stem
         directory.mkdir()
@@ -535,10 +543,10 @@ class NolQuMcpCoreTests(unittest.TestCase):
         self.c031_probe_fixture()
         before = self.mcp._c031_inputs()
         inputs = {
-            "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
+            "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql", "bootstrap/compiler/c0/inspect_ir.nql",
             "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py",
             "tests/bootstrap/c031_debugger.py", "tests/bootstrap/c0_capacity.sh",
-            "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
+            "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql", "examples/canonical/ready.nql",
             "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
             "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
             "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -689,12 +697,13 @@ class NolQuMcpCoreTests(unittest.TestCase):
         directory.mkdir()
         fingerprints = lambda data: dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
         inputs = {
-            "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
+            "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql", "bootstrap/compiler/c0/inspect_ir.nql",
             "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py",
             "tests/bootstrap/c031_debugger.py", "tests/bootstrap/c0_capacity.sh",
             "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
             "tests/bootstrap/test_c0_signatures.py", "tests/bootstrap/test_c0_byte_access.py",
-            "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
+            "tests/bootstrap/test_c0_lowering.py",
+            "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql", "examples/canonical/ready.nql",
             "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
             "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
             "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -2561,7 +2570,7 @@ class ShiftProofTests(unittest.TestCase):
                           suite=True, reported_methods=None, skip=False):
         result = NolQuMcpCoreTests.c031_gate_result(self, argv, directory, timeout, env)
         if pathlib.Path(argv[-1]).stem == "c0_capacity":
-            result["stdout"] = "PASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-capacity\nPASS c0-component-generations\n"
+            result["stdout"] = "PASS c0-remainder\nPASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-lowering\nPASS c0-capacity\nPASS c0-component-generations\n"
             if marker:
                 result["stdout"] = "PASS c0-shifts\n" + result["stdout"]
             selected = fixture_selectors("shifts")
@@ -2642,7 +2651,7 @@ class ShiftProofTests(unittest.TestCase):
         runner.chmod(0o755)
         commands = self.root / "gate-commands"
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
-                    "test_c0_compiler_profile.py", "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_component_generations.py"]
+                    "test_c0_compiler_profile.py", "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             env = {**os.environ, "ROOT_DIR": str(REPO_ROOT),
@@ -2722,7 +2731,7 @@ class ShiftProofTests(unittest.TestCase):
     def test_shift_cached_proof_invalidates_changed_suite_decoder_source_or_pair(self):
         self.shift_fixture()
         paths = ("tests/bootstrap/test_c0_shifts.py", "tests/bootstrap/c031_support.py",
-                 "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
+                 "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql", "bootstrap/compiler/c0/inspect_ir.nql",
                  "bootstrap/compiler/c0/x86_64-linux/c0-backend.seed")
         for relative in paths:
             path = self.root / relative
@@ -2854,7 +2863,7 @@ class NativeProofTests(unittest.TestCase):
     def test_native_inputs_bind_support_example_and_frozen_predecessor(self):
         self.c031_probe_fixture()
         before = self.mcp._c031_inputs()
-        required = {"tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
+        required = {"tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql", "examples/canonical/ready.nql",
                     "tests/bootstrap/c0_native_os.sh",
                     "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
                     "tests/bootstrap/fixtures/c032/predecessor/frontend.nql",
@@ -2968,9 +2977,9 @@ class NativeProofTests(unittest.TestCase):
                 environment=dict(C0_FRONTEND=components["frontend"]["path"], C0_BACKEND=components["backend"]["path"],
                                  PYTHONPATH=str(self.root / "tests/bootstrap"), TMPDIR="/tmp/c031-oracle-" + generation,
                                  C032_NATIVE_EVIDENCE_DIR=machine["machine_evidence"][generation]["directory"])))
-        inputs = {"bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
+        inputs = {"bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql", "bootstrap/compiler/c0/inspect_ir.nql",
                   "tests/bootstrap/test_c0_component_generations.py", "tests/bootstrap/c031_support.py", "tests/bootstrap/c031_debugger.py",
-                  "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql", "tests/bootstrap/c0_native_os.sh",
+                  "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql", "examples/canonical/ready.nql", "tests/bootstrap/c0_native_os.sh",
                   "tests/bootstrap/fixtures/c032/predecessor/hashes.json", "tests/bootstrap/c0_capacity.sh",
                   "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
                   "tests/bootstrap/fixtures/c031/predecessor/hashes.json"}
@@ -3326,7 +3335,7 @@ class RemainderProofTests(unittest.TestCase):
     REVIEWED_SELECTORS = (*OLD_SELECTORS[:5], REMAINDER_SELECTOR, *OLD_SELECTORS[5:])
     STATIC_SELECTOR = "test_c0_static_bytes.StaticBytesTests.test_generation_static_bytes_contract"
     CURRENT_SELECTORS = (*REVIEWED_SELECTORS[:6], STATIC_SELECTOR,
-                         *C042_GENERATION_ADDITIONS, *REVIEWED_SELECTORS[6:])
+                         *CORE_GENERATION_ADDITIONS, *REVIEWED_SELECTORS[6:])
 
     setUp = NolQuMcpCoreTests.setUp
     tearDown = NolQuMcpCoreTests.tearDown
@@ -3371,7 +3380,7 @@ class RemainderProofTests(unittest.TestCase):
             result["stdout"] = "PASS c0-shifts\n"
             if marker:
                 result["stdout"] += "PASS c0-remainder\n"
-            result["stdout"] += "PASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-capacity\nPASS c0-component-generations\n"
+            result["stdout"] += "PASS c0-static-bytes\nPASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-lowering\nPASS c0-capacity\nPASS c0-component-generations\n"
             block = unittest_transcript(fixture_selectors("remainder"))
             changed = block.replace("Ran 14 tests", f"Ran {suite_count} tests") if suite else ""
             if truncate and suite:
@@ -3513,12 +3522,12 @@ class RemainderProofTests(unittest.TestCase):
             suite.write_text(original)
 
         generation = self.root / "tests/bootstrap/test_c0_component_generations.py"
-        with self.subTest(contract="complete-52-ordered-selectors"):
+        with self.subTest(contract="complete-53-ordered-selectors"):
             actual = self.mcp._c037_generation_oracles()
             self.assertEqual(actual, self.CURRENT_SELECTORS)
-            self.assertEqual(len(actual), 52)
+            self.assertEqual(len(actual), 53)
             self.assertEqual(actual[5], self.REMAINDER_SELECTOR)
-            additions = (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, *C042_GENERATION_ADDITIONS)
+            additions = (self.REMAINDER_SELECTOR, self.STATIC_SELECTOR, *CORE_GENERATION_ADDITIONS)
             self.assertEqual(tuple(x for x in actual if x not in additions), self.OLD_SELECTORS)
         wrong_order = list(self.CURRENT_SELECTORS)
         wrong_order[4], wrong_order[5] = wrong_order[5], wrong_order[4]
@@ -3583,7 +3592,7 @@ class RemainderProofTests(unittest.TestCase):
         commands = self.root / "remainder-gate-commands"
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
                     "test_c0_compiler_profile.py", "test_c0_shifts.py",
-                    "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_component_generations.py"]
+                    "test_c0_remainder.py", "test_c0_static_bytes_frontend.py", "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             environment = {**os.environ, "ROOT_DIR": str(REPO_ROOT),
@@ -3744,10 +3753,10 @@ class StaticBytesProofTests(unittest.TestCase):
     def test_generation_requires_new_named_static_oracle_and_all_old_ones(self):
         NolQuMcpCoreTests.c031_probe_fixture(self)
         consumer = self.mcp._c037_generation_oracles
-        current = (*self.SELECTORS[:7], *C042_GENERATION_ADDITIONS, *self.SELECTORS[7:])
+        current = (*self.SELECTORS[:7], *CORE_GENERATION_ADDITIONS, *self.SELECTORS[7:])
         self.assertEqual(consumer(), current)
-        self.assertEqual(len(current), 52)
-        self.assertEqual(tuple(s for s in current if s not in C042_GENERATION_ADDITIONS), self.SELECTORS)
+        self.assertEqual(len(current), 53)
+        self.assertEqual(tuple(s for s in current if s not in CORE_GENERATION_ADDITIONS), self.SELECTORS)
         file = self.root / "tests/bootstrap/test_c0_component_generations.py"
         original = file.read_text()
         replacement = list(current)
@@ -3778,7 +3787,7 @@ class StaticBytesProofTests(unittest.TestCase):
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py",
                     "test_c0_compiler_profile.py", "test_c0_shifts.py",
                     "test_c0_remainder.py", "test_c0_static_bytes_frontend.py",
-                    "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_component_generations.py"]
+                    "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py", "test_c0_component_generations.py"]
         for status in (0, 73):
             commands.write_text("")
             env = dict(os.environ, ROOT_DIR=str(REPO_ROOT),
@@ -3802,8 +3811,9 @@ class NeverProofTests(unittest.TestCase):
     c031_probe_fixture = NolQuMcpCoreTests.c031_probe_fixture
     machine_fixture = NativeProofTests.machine_fixture
     OLD_SELECTORS = StaticBytesProofTests.SELECTORS
-    SELECTORS = (*OLD_SELECTORS[:7], *C042_GENERATION_ADDITIONS, *OLD_SELECTORS[7:])
-    FLAGS = ("never_verified", "logical_bang_verified", "typed_signatures_verified", "byte_access_verified")
+    SELECTORS = (*OLD_SELECTORS[:7], *CORE_GENERATION_ADDITIONS, *OLD_SELECTORS[7:])
+    FLAGS = ("never_verified", "logical_bang_verified", "typed_signatures_verified", "byte_access_verified",
+             "ir_projection_verified")
     FRONTEND_METHODS = (
         "test_bang_and_never_signature_wire",
         "test_prefix_precedence_and_right_associative_chains",
@@ -3858,7 +3868,7 @@ class NeverProofTests(unittest.TestCase):
     def never_gate_result(self, argv, directory, timeout, env=None):
         result = NolQuMcpCoreTests.c031_gate_result(self, argv, directory, timeout, env)
         if pathlib.Path(argv[-1]).stem == "c0_capacity" and "PASS c0-never-bang\n" not in result["stdout"]:
-            result["stdout"] = result["stdout"].replace("PASS c0-capacity\n", "PASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-capacity\n")
+            result["stdout"] = result["stdout"].replace("PASS c0-capacity\n", "PASS c0-never-bang\nPASS c0-signatures\nPASS c0-byte-access\nPASS c0-lowering\nPASS c0-capacity\n")
             final = "\nRan 6 tests in 1.000s\n\nOK\n"
             result["stderr"] = result["stderr"].removesuffix(final) + "".join(self.never_transcripts()) + final
             for name in ("stdout", "stderr"):
@@ -3876,6 +3886,14 @@ class NeverProofTests(unittest.TestCase):
                 front, back = self.never_transcripts()
                 access = unittest_transcript(tuple(
                     f"__main__.ByteAccessTests.{m}" for m in sorted(ACCESS_METHODS)))
+                lowering = unittest_transcript(tuple(
+                    f"__main__.CanonicalIrTests.{m}" for m in sorted(LOWERING_METHODS)))
+                if variant == "lowering-marker":
+                    result["stdout"] = result["stdout"].replace("PASS c0-lowering\n", "")
+                elif variant == "lowering-summary-only":
+                    result["stderr"] = result["stderr"].replace(lowering, "\nRan 4 tests in 1.000s\n\nOK\n")
+                elif variant == "lowering-replacement":
+                    result["stderr"] = result["stderr"].replace(LOWERING_METHODS[0], "test_unreviewed")
                 if variant == "access-marker":
                     result["stdout"] = result["stdout"].replace("PASS c0-byte-access\n", "")
                 elif variant == "access-summary-only":
@@ -3969,6 +3987,7 @@ class NeverProofTests(unittest.TestCase):
         self.c031_probe_fixture()
         for variant in ("marker", "fakePASS", "missing-front", "missing-back", "partialresults",
                         "access-marker", "access-summary-only", "access-replacement",
+                        "lowering-marker", "lowering-summary-only", "lowering-replacement",
                         "signature-marker", "signature-missing", "signature-summary-only", "signature-replacement",
                         "same-size-replacement", "duplicate", "failed-method", "malformed-metadata",
                         "trailing-signature", "extra-signature", "extra-failed-suite", "no-stdout-hash",
@@ -4549,6 +4568,27 @@ class NeverProofTests(unittest.TestCase):
             self.mcp._c031_inputs()
         file.write_text(original)
 
+    def test_ir_projection_requires_reviewed_suite_and_reader(self):
+        self.c031_probe_fixture()
+        self.assertEqual(self.mcp._c042_lowering_methods(), LOWERING_METHODS)
+        for relative in ("tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql"):
+            path = self.root / relative
+            original = path.read_bytes()
+            with self.subTest(changed=relative):
+                path.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(ValueError, "identity changed"):
+                    self.mcp._c031_inputs()
+                path.write_bytes(original)
+        suite = self.root / "tests/bootstrap/test_c0_lowering.py"
+        original = suite.read_text()
+        method = "    def " + LOWERING_METHODS[0] + "(self):"
+        for replacement in ("    def test_other(self):", method + "\n        yield from ()",
+                            method + " pass\n" + method):
+            with self.subTest(replacement=replacement):
+                suite.write_text(original.replace(method, replacement, 1))
+                with self.assertRaises(ValueError):
+                    self.mcp._c042_lowering_methods()
+
     def test_byte_access_requires_reviewed_suite_and_source(self):
         self.c031_probe_fixture()
         self.assertEqual(self.mcp._c042_access_methods(), ACCESS_METHODS)
@@ -4582,15 +4622,20 @@ class NeverProofTests(unittest.TestCase):
         old = (*self.OLD_SELECTORS[:7], *C040_GENERATION_SELECTORS, *self.OLD_SELECTORS[7:])
         self.assertEqual(len(old), 50)
         self.assertEqual(tuple(s for s in self.mcp._c037_generation_oracles()
-                               if s not in (C041_SIGNATURE_SELECTOR, C042_ACCESS_SELECTOR)), old)
+                               if s not in (C041_SIGNATURE_SELECTOR, C042_ACCESS_SELECTOR, IR_PROJECTION_SELECTOR)), old)
         previous = (*self.OLD_SELECTORS[:7], *C041_GENERATION_ADDITIONS, *self.OLD_SELECTORS[7:])
         self.assertEqual(len(previous), 51)
-        self.assertEqual(tuple(s for s in self.SELECTORS if s != C042_ACCESS_SELECTOR), previous)
+        access = (*self.OLD_SELECTORS[:7], *C042_GENERATION_ADDITIONS, *self.OLD_SELECTORS[7:])
+        self.assertEqual(len(access), 52)
+        self.assertEqual(tuple(s for s in access if s != C042_ACCESS_SELECTOR), previous)
+        self.assertEqual(tuple(s for s in self.SELECTORS if s != IR_PROJECTION_SELECTOR), access)
         without_signature = tuple(s for s in self.SELECTORS if s != C041_SIGNATURE_SELECTOR)
         for selectors in (old, (*old, C041_SIGNATURE_SELECTOR), without_signature,
                           (*without_signature, C041_SIGNATURE_SELECTOR),
                           (*self.SELECTORS, C041_SIGNATURE_SELECTOR), previous,
-                          (*previous, C042_ACCESS_SELECTOR), (*self.SELECTORS, C042_ACCESS_SELECTOR)):
+                          (*previous, C042_ACCESS_SELECTOR), (*self.SELECTORS, C042_ACCESS_SELECTOR),
+                          access, (*access, IR_PROJECTION_SELECTOR), (*self.SELECTORS, IR_PROJECTION_SELECTOR),
+                          tuple(s for s in self.SELECTORS if s != C042_ACCESS_SELECTOR)):
             ShiftProofTests.rewrite_generation_inventory(self, receipt, selectors)
             with mock.patch.object(self.mcp, "_c031_inputs", return_value=self.before):
                 with self.assertRaisesRegex(ValueError, "invalid reviewed oracle set"):
@@ -4600,8 +4645,8 @@ class NeverProofTests(unittest.TestCase):
         self.c031_probe_fixture()
         actual = self.mcp._c037_generation_oracles()
         self.assertEqual(actual, self.SELECTORS)
-        self.assertEqual(len(actual), 52)
-        self.assertEqual(tuple(s for s in actual if s not in C042_GENERATION_ADDITIONS), self.OLD_SELECTORS)
+        self.assertEqual(len(actual), 53)
+        self.assertEqual(tuple(s for s in actual if s not in CORE_GENERATION_ADDITIONS), self.OLD_SELECTORS)
 
     def test_never_missing_selector_cannot_validate_consistent_old_receipt(self):
         receipt = NativeProofTests.generation_fixture(self)
@@ -4615,7 +4660,7 @@ class NeverProofTests(unittest.TestCase):
             "replacement": (never, "test_c0_never_frontend.NeverFrontendTests.test_bad_return_annotations"),
         }
         for label, pair in variants.items():
-            selectors = (*self.OLD_SELECTORS[:7], *pair, C041_SIGNATURE_SELECTOR, C042_ACCESS_SELECTOR,
+            selectors = (*self.OLD_SELECTORS[:7], *pair, C041_SIGNATURE_SELECTOR, C042_ACCESS_SELECTOR, IR_PROJECTION_SELECTOR,
                          *self.OLD_SELECTORS[7:])
             ShiftProofTests.rewrite_generation_inventory(self, receipt, selectors)
             self.observe(label, receipt)
@@ -4628,7 +4673,9 @@ class NeverProofTests(unittest.TestCase):
         self.c031_probe_fixture()
         before = self.mcp._c031_inputs()
         for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
-                         "tests/bootstrap/test_c0_signatures.py", "tests/bootstrap/test_c0_byte_access.py"):
+                         "tests/bootstrap/test_c0_signatures.py", "tests/bootstrap/test_c0_byte_access.py",
+                         "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
+                         "examples/canonical/ready.nql"):
             self.assertIn(relative, before)
             file = self.root / relative
             original = file.read_bytes()
@@ -4640,7 +4687,9 @@ class NeverProofTests(unittest.TestCase):
     def test_never_cached_proof_invalidates_changed_suite_identities(self):
         self.c031_probe_fixture()
         for relative in ("tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
-                         "tests/bootstrap/test_c0_signatures.py", "tests/bootstrap/test_c0_byte_access.py"):
+                         "tests/bootstrap/test_c0_signatures.py", "tests/bootstrap/test_c0_byte_access.py",
+                         "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
+                         "examples/canonical/ready.nql"):
             path = self.root / relative
             original = path.read_bytes()
             with self.subTest(changed=relative), self.mcp._c031_scope():
@@ -4716,9 +4765,9 @@ class NeverProofTests(unittest.TestCase):
         expected = ["test_c0_capacity_frontend.py", "test_c0_capacity_backend.py", "test_c0_compiler_profile.py",
                     "test_c0_shifts.py", "test_c0_remainder.py", "test_c0_static_bytes_frontend.py",
                     "test_c0_static_bytes.py", "test_c0_never_frontend.py", "test_c0_never.py",
-                    "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_component_generations.py"]
+                    "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py", "test_c0_component_generations.py"]
         for failure in ("none", "test_c0_never_frontend.py", "test_c0_never.py",
-                        "test_c0_signatures.py", "test_c0_byte_access.py"):
+                        "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py"):
             commands.write_text("")
             env = dict(os.environ, ROOT_DIR=str(REPO_ROOT), PATH=str(directory) + os.pathsep + os.environ.get("PATH", ""),
                        MCP_NEVER_COMMANDS=str(commands), MCP_NEVER_FAILURE=failure)
@@ -4729,10 +4778,12 @@ class NeverProofTests(unittest.TestCase):
             self.assertEqual([pathlib.Path(p).name for p in commands.read_text().splitlines()],
                              expected if failure == "none" else expected[:expected.index(failure) + 1])
             self.assertEqual(result.stdout.count(b"PASS c0-never-bang\n"), int(failure in (
-                "none", "test_c0_signatures.py", "test_c0_byte_access.py")))
+                "none", "test_c0_signatures.py", "test_c0_byte_access.py", "test_c0_lowering.py")))
             self.assertEqual(result.stdout.count(b"PASS c0-signatures\n"),
-                             int(failure in ("none", "test_c0_byte_access.py")))
-            self.assertEqual(result.stdout.count(b"PASS c0-byte-access\n"), int(failure == "none"))
+                             int(failure in ("none", "test_c0_byte_access.py", "test_c0_lowering.py")))
+            self.assertEqual(result.stdout.count(b"PASS c0-byte-access\n"),
+                             int(failure in ("none", "test_c0_lowering.py")))
+            self.assertEqual(result.stdout.count(b"PASS c0-lowering\n"), int(failure == "none"))
             self.assertEqual(result.stdout.count(b"PASS c0-component-generations\n"), int(failure == "none"))
 
 

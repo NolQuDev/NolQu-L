@@ -3616,6 +3616,7 @@ def canonical_bootstrap_status() -> dict[str, Any]:
         "logical_bang_verified": False,
         "typed_signatures_verified": False,
         "byte_access_verified": False,
+        "ir_projection_verified": False,
         "full_compiler_verified": False,
         "self_hosting_verified": False,
         "canonical_chain": [
@@ -3864,14 +3865,16 @@ def bootstrap_diff(stage_a: str, stage_b: str) -> dict[str, Any]:
 
 _C031_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("c031_probe", default=None)
 _C031_PROBE_SECONDS = 3000.0
-_C031_TEST_SHA256 = "c7e9de509e87b55c8580a6a7170b377341d1a4f689b3087a61bf92502c891549"
+_C031_TEST_SHA256 = "13d095326d8ddf8c6abee540da7a7e7dd65b1f0f22c34ff38eb68d459843446e"
 _C041_SIGNATURE_SHA256 = "e3732a91c05de0f94cb139269a5402447b650bc8ba4fe81eda2c8cc5e8cf4dd1"
 _C042_ACCESS_SHA256 = "9906e545d1a9962fdfdd2ad903a5203424f4c79bbebe0db66f25ee070d0362d5"
-_C031_GATE_SHA256 = "a1a818017a0bbbc1df7c605cf1c919fbd2324bc1d37e8223917da245202a4c36"
+_C042_LOWERING_SHA256 = "48d8f396c09ef39959dcfa8ddc4b4b44435bf2e99562ddec28b744903ed3f7ca"
+_C042_IR_READER_SHA256 = "468deb5cf3e742bd7f568a3cdab7dbdc0e1ce698f12f9457af8516b6e9b77106"
+_C031_GATE_SHA256 = "2912c587da07738f19464d34c0a062169aa3543b49c1db03c71f1d381902e8f2"
 _C031_LOADED_SHA256 = _sha256(pathlib.Path(__file__))
 _C031_FLAGS = ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
                "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified", "logical_bang_verified",
-               "typed_signatures_verified", "byte_access_verified")
+               "typed_signatures_verified", "byte_access_verified", "ir_projection_verified")
 _C031_UNMEASURED = "next compiler workload not measured; Full Compiler remains NOT_IMPLEMENTED"
 _C036_SHORT_CIRCUIT_SELECTOR = "test_c0_short_circuit.ShortCircuitTests.test_generation_short_circuit_contract"
 _C036_SHORT_CIRCUIT_METHODS = (
@@ -3935,6 +3938,13 @@ _C039_STATIC_FRONTEND_METHODS = ('test_minimal_literal_is_full_span_leaf_and_v12
 _C039_STATIC_BACKEND_METHODS = ('test_independent_static_binding_and_write', 'test_all_bytes_and_both_hex_cases', 'test_empty_large_and_escaped_literals', 'test_inferred_alias_assignment_scope_and_loop', 'test_scalar_contexts_reject_strings_even_when_skipped', 'test_intrinsic_argument_types_and_write_shadowing', 'test_literal_contents_do_not_change_native_permission', 'test_wire_versions_and_leaf_validation', 'test_independent_type_validation_before_output', 'test_literal_spans_cannot_alias_or_run_backwards', 'test_high_spans_and_high_node_ids', 'test_maximum_source_literal_keeps_full_byte_count', 'test_exact_machine_descriptor_and_rx_layout', 'test_output_and_diagnostic_failures', 'test_static_handle_survives_calls_and_mapped_arena_io', 'test_bounded_wire_mutation_is_controlled', 'test_generation_static_bytes_contract')
 _C040_NEVER_SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
 _C040_BANG_SELECTOR = "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries"
+_C042_LOWERING_SELECTOR = "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract"
+_C042_LOWERING_METHODS = (
+    "test_generation_lowering_contract",
+    "test_versions_batches_and_unsafe_boundaries",
+    "test_failures_still_require_backend_validation",
+    "test_reader_rejects_malformed_views",
+)
 _C042_ACCESS_SELECTOR = "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract"
 _C042_ACCESS_METHODS = (
     "test_generation_byte_access_contract",
@@ -4087,6 +4097,12 @@ def _c041_signature_methods() -> tuple[str, ...]:
     return _reviewed_core_methods((
         ("signatures", "test_c0_signatures.py", "SignatureTests", _C041_SIGNATURE_METHODS),
     ))["signatures"]
+
+
+def _c042_lowering_methods() -> tuple[str, ...]:
+    return _reviewed_core_methods((
+        ("lowering", "test_c0_lowering.py", "CanonicalIrTests", _C042_LOWERING_METHODS),
+    ))["lowering"]
 
 
 def _c042_access_methods() -> tuple[str, ...]:
@@ -4392,10 +4408,10 @@ def _c037_generation_oracles() -> tuple[str, ...]:
     expected = (*_C036_GENERATION_ORACLES[:4], _C037_SHIFT_SELECTOR,
                 _C038_REMAINDER_SELECTOR, _C039_STATIC_BYTES_SELECTOR,
                 _C040_NEVER_SELECTOR, _C040_BANG_SELECTOR, _C041_SIGNATURE_SELECTOR,
-                _C042_ACCESS_SELECTOR,
+                _C042_ACCESS_SELECTOR, _C042_LOWERING_SELECTOR,
                 *_C036_GENERATION_ORACLES[4:])
     if not isinstance(selectors, tuple) or selectors != expected:
-        raise ValueError("invalid reviewed oracle set: require all prior tests and byte access in order")
+        raise ValueError("invalid reviewed oracle set: require all prior tests and IR projection in order")
     # Named generation runs also select methods from otherwise quiet suites.
     groups: dict[tuple[str, str], list[str]] = {}
     for selector in selectors:
@@ -4419,12 +4435,14 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
         "tests/bootstrap/c031_support.py", "tests/bootstrap/c031_debugger.py",
         "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
+        "examples/canonical/ready.nql",
         "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
         "tests/bootstrap/c0_capacity.sh", "tests/bootstrap/c0_frontend.sh",
         "tests/bootstrap/test_c0_shifts.py", "tests/bootstrap/test_c0_remainder.py",
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
         "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/test_c0_byte_access.py",
+        "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
         "tests/bootstrap/c0_backend.sh", "tests/bootstrap/run_tests.sh",
         "tests/shared/lib.sh", "tests/shared/run_suite.sh", "tools/nolqu_mcp.py",
         "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -4453,6 +4471,10 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         raise ValueError("signature suite identity changed; receipt contract requires review")
     if result["tests/bootstrap/test_c0_byte_access.py"]["sha256"] != _C042_ACCESS_SHA256:
         raise ValueError("byte access suite identity changed; receipt contract requires review")
+    if result["tests/bootstrap/test_c0_lowering.py"]["sha256"] != _C042_LOWERING_SHA256:
+        raise ValueError("IR projection suite identity changed; receipt contract requires review")
+    if result["bootstrap/compiler/c0/inspect_ir.nql"]["sha256"] != _C042_IR_READER_SHA256:
+        raise ValueError("IR reader identity changed; receipt contract requires review")
     if result["tests/bootstrap/c0_capacity.sh"]["sha256"] != _C031_GATE_SHA256:
         raise ValueError("capacity gate identity changed; receipt contract requires review")
     return result
@@ -4999,7 +5021,9 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
         "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/test_c0_byte_access.py",
+        "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
         "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
+        "examples/canonical/ready.nql",
         "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
         "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
         "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -5208,6 +5232,7 @@ def _c031_gate_reports(name: str, data: bytes) -> None:
             named("NeverTests", never["backend"]),
             named("SignatureTests", _c041_signature_methods()),
             named("ByteAccessTests", _c042_access_methods()),
+            named("CanonicalIrTests", _c042_lowering_methods()),
             legacy("component_generations", ("ComponentGenerationTests", 1), ("GenerationIntegrityTests", 5)),
         )
     else:
@@ -5339,7 +5364,7 @@ def _c031_proof() -> dict[str, Any]:
                         ("c0_frontend", "frontend"),
                         ("c0_backend", "control-flow functions return-flow unary-negation bitwise "
                                        "short-circuit runtime-io capacity-backend native-os backend"),
-                        ("c0_capacity", "shifts remainder static-bytes never-bang signatures byte-access "
+                        ("c0_capacity", "shifts remainder static-bytes never-bang signatures byte-access lowering "
                                         "capacity component-generations"),
                     ):
                         command_directory = directory / name

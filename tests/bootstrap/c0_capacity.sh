@@ -21,6 +21,8 @@ python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_signatur
 printf 'PASS c0-signatures\n'
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_byte_access.py" -v
 printf 'PASS c0-byte-access\n'
+python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_lowering.py" -v
+printf 'PASS c0-lowering\n'
 printf 'PASS c0-capacity\n'
 
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_component_generations.py" -v

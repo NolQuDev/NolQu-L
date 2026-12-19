@@ -1,5 +1,13 @@
 # C0 AST Backend
 
+## Inspect lowering
+
+Ordinary NQAF/1–15 input emits an executable. The private four-byte
+`NQIV` request selects a [projection of the lowering tables](IR_INSPECTION.md)
+after the same validation and code generation. Byte 6820184 records
+the request. The output buffer holds either ELF or NQIL. The request
+changes neither compiler profile selection nor the source grammar.
+
 ## C0.42 byte access
 
 For [NQAF/15](BYTE_ACCESS.md) require complete identifiers on both
