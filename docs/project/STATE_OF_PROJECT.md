@@ -30,6 +30,9 @@ outside the canonical compiler stages.
 - Bootstrap Compiler B0: `PASS`
 - Core Compiler C0.25 source-driven bounded expression parser: `PASS`
 - C0.31 capacity/access foundation: completed and verified within its original scope
+- Experimental [Core IR inspection](../../bootstrap/compiler/c0/IR_INSPECTION.md)
+  exposes the checked lowering tables through `--dump-ir`. It keeps the
+  existing Core value types, profiles and NQAF/1–15 inputs.
 - C0.42 [checked byte access](../../bootstrap/compiler/c0/BYTE_ACCESS.md) in NQAF/15.
   The experimental pair reads static bytes and diagnoses invalid indices.
 - C0.41 [typed function signatures](../../bootstrap/compiler/c0/SIGNATURES.md) in NQAF/14. The matched pair checks static-byte and i64 parameters, calls and results before emitting ELF. This extension remains experimental.
@@ -239,9 +242,9 @@ integer and byte boundaries are rejected. The C0.41 backend uses 241,404
 source bytes, 55,808 tokens and 46,139 nodes, leaving 20,740 source bytes.
 The experimental C0.42 pair still processes both compiler sources as
 NQAF/5. The frontend consumes 101,029 source bytes, 22,243 tokens and
-19,224 nodes. The backend consumes 245,580 source bytes, 56,657 tokens
-and 46,851 nodes. That leaves 16,564 source bytes and 8,879 tokens for
-the backend. Larger features need to account for these limits.
+19,224 nodes. With IR inspection the backend consumes 251,368 source
+bytes, 57,936 tokens and 47,957 nodes. That leaves 10,776 source bytes
+and 7,600 tokens. Larger features need to account for these limits.
 Default programs keep 64 KiB of byte storage. The explicit compiler profile
 maps 16 MiB RW/NX. Preserve the B0-built boundary and the C0.25 emitter gates.
 R0 remains the compatibility oracle. LLVM parity growth is no longer a project

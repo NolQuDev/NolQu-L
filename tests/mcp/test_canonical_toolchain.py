@@ -762,6 +762,12 @@ class CanonicalSdkTests(unittest.TestCase):
         asyncio.run(self.session(self.tool, workflow))
 
     def test_fresh_stdio_ast_inspection_preserves_outputs(self):
+        self.assert_inspection("--dump-ast", "NQAF/15 dialect=14", " Not kind=54 ")
+
+    def test_fresh_stdio_ir_inspection_preserves_outputs(self):
+        self.assert_inspection("--dump-ir", "NQIL/1 nqaf=15", " name=bytes_at argc=2")
+
+    def assert_inspection(self, flag, header, operation):
         source = self.tool / "tree input.nql"
         source.write_bytes(b'fn main()->i64{write("side effect") return !bytes_at("X",3)}')
         output = self.tool / "already built"
@@ -772,25 +778,25 @@ class CanonicalSdkTests(unittest.TestCase):
             for profile in (False, True):
                 result = await self.call(client, "compile_nql", source_file=source.name,
                                          backend="canonical", compiler_profile=profile,
-                                         flags="--dump-ast")
+                                         flags=flag)
                 self.assertTrue(result["ok"], result)
                 self.assertEqual((result["artifacts"], result["stderr"]), ([], ""))
                 self.assertFalse(result["stdout_truncated"])
                 self.assertTrue(result["stdout"].startswith(
-                    f"NQAF/15 dialect=14 profile={int(profile)} "))
-                self.assertIn(" Not kind=54 ", result["stdout"])
+                    f"{header} profile={int(profile)} "))
+                self.assertIn(operation, result["stdout"])
                 self.assertNotIn("side effect", result["stdout"])
                 self.assertNotIn("-o", result["command"])
             conflict = await self.call(client, "compile_nql", source_file=source.name,
-                                       backend="canonical", flags="--dump-ast",
+                                       backend="canonical", flags=flag,
                                        output_file=output.name)
             self.assertFalse(conflict["ok"])
             self.assertEqual((conflict["artifacts"], conflict["stdout"]), ([], ""))
-            self.assertIn("--dump-ast", conflict["stderr"])
+            self.assertIn(flag, conflict["stderr"])
             self.assertEqual((output.read_bytes(), output.stat().st_ino), before)
             source.write_bytes(b"fn main(){return missing}")
             invalid = await self.call(client, "compile_nql", source_file=source.name,
-                                      backend="canonical", flags="--dump-ast")
+                                      backend="canonical", flags=flag)
             self.assertFalse(invalid["ok"])
             self.assertEqual((invalid["artifacts"], invalid["stdout"]), ([], ""))
             self.assertIn("C0B-003", invalid["stderr"])
