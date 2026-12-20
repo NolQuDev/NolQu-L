@@ -2829,309 +2829,91 @@ fn main() {
     byte_store(index + 27, temp)
     temp = temp / 256
     byte_store(index + 28, temp)
-    # byte_load(rdi): unsigned index guard, then zero-extended byte.
-    index = (8413216 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # cmp rdi,65535.
-    byte_store(index + 0, 72)
-    byte_store(index + 1, 129)
-    byte_store(index + 2, 255)
-    byte_store(index + 3, 255)
-    byte_store(index + 4, 255)
-    byte_store(index + 5, 0)
-    byte_store(index + 6, 0)
-    # ja range_fault; negative i64 indices compare above the limit.
-    byte_store(index + 7, 15)
-    byte_store(index + 8, 135)
-    temp = 4294967296 + (24928 + 6267456 * byte_load(6820040)) - (24621 + 6267456 * byte_load(6820040))
-    byte_store(index + 9, temp)
-    temp = temp / 256
-    byte_store(index + 10, temp)
-    temp = temp / 256
-    byte_store(index + 11, temp)
-    temp = temp / 256
-    byte_store(index + 12, temp)
-    # movzx eax,byte [rbx+rdi]; ret.
-    byte_store(index + 13, 15)
-    byte_store(index + 14, 182)
-    byte_store(index + 15, 4)
-    byte_store(index + 16, 59)
-    byte_store(index + 17, 195)
-    # byte_store(rdi,rsi): check before storing the low eight bits.
-    index = (8413248 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # cmp rdi,65535.
-    byte_store(index + 0, 72)
-    byte_store(index + 1, 129)
-    byte_store(index + 2, 255)
-    byte_store(index + 3, 255)
-    byte_store(index + 4, 255)
-    byte_store(index + 5, 0)
-    byte_store(index + 6, 0)
-    # ja range_fault.
-    byte_store(index + 7, 15)
-    byte_store(index + 8, 135)
-    temp = 4294967296 + (24928 + 6267456 * byte_load(6820040)) - (24653 + 6267456 * byte_load(6820040))
-    byte_store(index + 9, temp)
-    temp = temp / 256
-    byte_store(index + 10, temp)
-    temp = temp / 256
-    byte_store(index + 11, temp)
-    temp = temp / 256
-    byte_store(index + 12, temp)
-    # mov byte [rbx+rdi],sil; xor eax,eax; ret.
-    byte_store(index + 13, 64)
-    byte_store(index + 14, 136)
-    byte_store(index + 15, 52)
-    byte_store(index + 16, 59)
-    byte_store(index + 17, 49)
-    byte_store(index + 18, 192)
-    byte_store(index + 19, 195)
-    # input_read: r10d selects fd 0 and the one-read path.
-    index = (8413280 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # xor r10d,r10d.
-    byte_store(index + 0, 69)
-    byte_store(index + 1, 49)
-    byte_store(index + 2, 210)
-    # jmp checked_stream.
-    byte_store(index + 3, 233)
-    temp = 4294967296 + (24736 + 6267456 * byte_load(6820040)) - (24680 + 6267456 * byte_load(6820040))
-    byte_store(index + 4, temp)
-    temp = temp / 256
-    byte_store(index + 5, temp)
-    temp = temp / 256
-    byte_store(index + 6, temp)
-    temp = temp / 256
-    byte_store(index + 7, temp)
-    # output_write: r10d selects fd 1 and the complete-write path.
-    index = (8413296 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov r10d,1.
-    byte_store(index + 0, 65)
-    byte_store(index + 1, 186)
-    byte_store(index + 2, 1)
-    byte_store(index + 3, 0)
-    byte_store(index + 4, 0)
-    byte_store(index + 5, 0)
-    # jmp checked_stream.
-    byte_store(index + 6, 233)
-    temp = 4294967296 + (24736 + 6267456 * byte_load(6820040)) - (24699 + 6267456 * byte_load(6820040))
-    byte_store(index + 7, temp)
-    temp = temp / 256
-    byte_store(index + 8, temp)
-    temp = temp / 256
-    byte_store(index + 9, temp)
-    temp = temp / 256
-    byte_store(index + 10, temp)
-    # error_write: r10d selects fd 2; failure must not diagnose to fd 2.
-    index = (8413312 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov r10d,2.
-    byte_store(index + 0, 65)
-    byte_store(index + 1, 186)
-    byte_store(index + 2, 2)
-    byte_store(index + 3, 0)
-    byte_store(index + 4, 0)
-    byte_store(index + 5, 0)
-    # jmp checked_stream.
-    byte_store(index + 6, 233)
-    temp = 4294967296 + (24736 + 6267456 * byte_load(6820040)) - (24715 + 6267456 * byte_load(6820040))
-    byte_store(index + 7, temp)
-    temp = temp / 256
-    byte_store(index + 8, temp)
-    temp = temp / 256
-    byte_store(index + 9, temp)
-    temp = temp / 256
-    byte_store(index + 10, temp)
-    # Shared stream guard: offset <= 65536, count <= 65536-offset.
-    index = (8413344 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # cmp rdi,65536.
-    byte_store(index + 0, 72)
-    byte_store(index + 1, 129)
-    byte_store(index + 2, 255)
-    byte_store(index + 3, 0)
-    byte_store(index + 4, 0)
-    byte_store(index + 5, 1)
-    byte_store(index + 6, 0)
-    # ja range_fault, before subtraction or pointer arithmetic.
-    byte_store(index + 7, 15)
-    byte_store(index + 8, 135)
-    temp = 4294967296 + (24928 + 6267456 * byte_load(6820040)) - (24749 + 6267456 * byte_load(6820040))
-    byte_store(index + 9, temp)
-    temp = temp / 256
-    byte_store(index + 10, temp)
-    temp = temp / 256
-    byte_store(index + 11, temp)
-    temp = temp / 256
-    byte_store(index + 12, temp)
-    # mov eax,65536; sub rax,rdi; cmp rsi,rax.
-    byte_store(index + 13, 184)
-    byte_store(index + 14, 0)
-    byte_store(index + 15, 0)
-    byte_store(index + 16, 1)
-    byte_store(index + 17, 0)
-    byte_store(index + 18, 72)
-    byte_store(index + 19, 41)
-    byte_store(index + 20, 248)
-    byte_store(index + 21, 72)
-    byte_store(index + 22, 57)
-    byte_store(index + 23, 198)
-    # ja range_fault, including negative/oversized counts.
-    byte_store(index + 24, 15)
-    byte_store(index + 25, 135)
-    temp = 4294967296 + (24928 + 6267456 * byte_load(6820040)) - (24766 + 6267456 * byte_load(6820040))
-    byte_store(index + 26, temp)
-    temp = temp / 256
-    byte_store(index + 27, temp)
-    temp = temp / 256
-    byte_store(index + 28, temp)
-    temp = temp / 256
-    byte_store(index + 29, temp)
-    # xor eax,eax; test rsi,rsi.
-    byte_store(index + 30, 49)
-    byte_store(index + 31, 192)
-    byte_store(index + 32, 72)
-    byte_store(index + 33, 133)
-    byte_store(index + 34, 246)
-    # je return at (24818 + 6267456 * byte_load(6820040)): a valid empty range issues no syscall.
-    byte_store(index + 35, 15)
-    byte_store(index + 36, 132)
-    temp = 4294967296 + (24818 + 6267456 * byte_load(6820040)) - (24777 + 6267456 * byte_load(6820040))
-    byte_store(index + 37, temp)
-    temp = temp / 256
-    byte_store(index + 38, temp)
-    temp = temp / 256
-    byte_store(index + 39, temp)
-    temp = temp / 256
-    byte_store(index + 40, temp)
-    # mov rdx,rsi; lea rsi,[rbx+rdi]; test r10d,r10d.
-    byte_store(index + 41, 72)
-    byte_store(index + 42, 137)
-    byte_store(index + 43, 242)
-    byte_store(index + 44, 72)
-    byte_store(index + 45, 141)
-    byte_store(index + 46, 52)
-    byte_store(index + 47, 59)
-    byte_store(index + 48, 69)
-    byte_store(index + 49, 133)
-    byte_store(index + 50, 210)
-    # jnz complete_write.
-    byte_store(index + 51, 15)
-    byte_store(index + 52, 133)
-    temp = 4294967296 + (24832 + 6267456 * byte_load(6820040)) - (24793 + 6267456 * byte_load(6820040))
-    byte_store(index + 53, temp)
-    temp = temp / 256
-    byte_store(index + 54, temp)
-    temp = temp / 256
-    byte_store(index + 55, temp)
-    temp = temp / 256
-    byte_store(index + 56, temp)
-    # xor edi,edi sets stdin. read_retry starts at (24795 + 6267456 * byte_load(6820040)).
-    byte_store(index + 57, 49)
-    byte_store(index + 58, 255)
-    # xor eax,eax; syscall; cmp rax,-EINTR. rcx/r11 are never retained.
-    byte_store(index + 59, 49)
-    byte_store(index + 60, 192)
-    byte_store(index + 61, 15)
-    byte_store(index + 62, 5)
-    byte_store(index + 63, 72)
-    byte_store(index + 64, 131)
-    byte_store(index + 65, 248)
-    byte_store(index + 66, 252)
-    # je read_retry; a short read otherwise returns immediately.
-    byte_store(index + 67, 15)
-    byte_store(index + 68, 132)
-    temp = 4294967296 + (24795 + 6267456 * byte_load(6820040)) - (24809 + 6267456 * byte_load(6820040))
-    byte_store(index + 69, temp)
-    temp = temp / 256
-    byte_store(index + 70, temp)
-    temp = temp / 256
-    byte_store(index + 71, temp)
-    temp = temp / 256
-    byte_store(index + 72, temp)
-    # test rax,rax.
-    byte_store(index + 73, 72)
-    byte_store(index + 74, 133)
-    byte_store(index + 75, 192)
-    # js read_fault.
-    byte_store(index + 76, 15)
-    byte_store(index + 77, 136)
-    temp = 4294967296 + (24960 + 6267456 * byte_load(6820040)) - (24818 + 6267456 * byte_load(6820040))
-    byte_store(index + 78, temp)
-    temp = temp / 256
-    byte_store(index + 79, temp)
-    temp = temp / 256
-    byte_store(index + 80, temp)
-    temp = temp / 256
-    byte_store(index + 81, temp)
-    # ret preserves rbp/rbx/r12-r15; rax is the actual count or EOF.
-    byte_store(index + 82, 195)
-    # Complete write: fd in edi, original count in syscall-safe r10.
-    index = (8413440 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov edi,r10d; mov r10,rdx.
-    byte_store(index + 0, 68)
-    byte_store(index + 1, 137)
-    byte_store(index + 2, 215)
-    byte_store(index + 3, 73)
-    byte_store(index + 4, 137)
-    byte_store(index + 5, 210)
-    # write_retry: mov eax,1; syscall; cmp rax,-EINTR.
-    byte_store(index + 6, 184)
-    byte_store(index + 7, 1)
-    byte_store(index + 8, 0)
-    byte_store(index + 9, 0)
-    byte_store(index + 10, 0)
-    byte_store(index + 11, 15)
-    byte_store(index + 12, 5)
-    byte_store(index + 13, 72)
-    byte_store(index + 14, 131)
-    byte_store(index + 15, 248)
-    byte_store(index + 16, 252)
-    # je write_retry.
-    byte_store(index + 17, 15)
-    byte_store(index + 18, 132)
-    temp = 4294967296 + (24838 + 6267456 * byte_load(6820040)) - (24855 + 6267456 * byte_load(6820040))
-    byte_store(index + 19, temp)
-    temp = temp / 256
-    byte_store(index + 20, temp)
-    temp = temp / 256
-    byte_store(index + 21, temp)
-    temp = temp / 256
-    byte_store(index + 22, temp)
-    # test rax,rax.
-    byte_store(index + 23, 72)
-    byte_store(index + 24, 133)
-    byte_store(index + 25, 192)
-    # jle write_fault; zero progress cannot loop forever.
-    byte_store(index + 26, 15)
-    byte_store(index + 27, 142)
-    temp = 4294967296 + (24912 + 6267456 * byte_load(6820040)) - (24864 + 6267456 * byte_load(6820040))
-    byte_store(index + 28, temp)
-    temp = temp / 256
-    byte_store(index + 29, temp)
-    temp = temp / 256
-    byte_store(index + 30, temp)
-    temp = temp / 256
-    byte_store(index + 31, temp)
-    # add rsi,rax; sub rdx,rax advances only the completed prefix.
-    byte_store(index + 32, 72)
-    byte_store(index + 33, 1)
-    byte_store(index + 34, 198)
-    byte_store(index + 35, 72)
-    byte_store(index + 36, 41)
-    byte_store(index + 37, 194)
-    # jne write_retry until the entire original range is written.
-    byte_store(index + 38, 15)
-    byte_store(index + 39, 133)
-    temp = 4294967296 + (24838 + 6267456 * byte_load(6820040)) - (24876 + 6267456 * byte_load(6820040))
-    byte_store(index + 40, temp)
-    temp = temp / 256
-    byte_store(index + 41, temp)
-    temp = temp / 256
-    byte_store(index + 42, temp)
-    temp = temp / 256
-    byte_store(index + 43, temp)
-    # mov rax,r10; ret returns original count without touching callee saves.
-    byte_store(index + 44, 76)
-    byte_store(index + 45, 137)
-    byte_store(index + 46, 208)
-    byte_store(index + 47, 195)
+    # Fixed helpers in both ELF layouts. Each positive B0 word supplies
+    # seven bytes, low byte first. Comments give narrow file offsets and
+    # the bytes in instruction order. Empty words fill reserved zero gaps.
+    # All internal rel32 distances survive the shared wide displacement.
+    # 24608 byte_load and 24640 byte_store check rdi unsigned against
+    # 65535, then read an unsigned byte or store sil. Both fault at 24928.
+    # The compiler profile patches both bounds below. The three stream
+    # entries at 24672, 24688 and 24704 select fd 0, 1 or 2 in r10d.
+    index = 8388608 + 24608 + 6267456 * byte_load(6820040)
+    pos = 0
+    while active * (pos < 112) {
+        temp = 1099511595336 * (pos == 0)  # 24608  4881ffffff0000
+        temp = temp + 4222124670813967 * (pos == 7)  # 24615  0f87330100000f
+        temp = temp + 3275424950 * (pos == 14)  # 24622  b6043bc3000000
+        temp = temp + 71918265298845696 * (pos == 28)  # 24636  000000004881ff
+        temp = temp + 5496523051827199 * (pos == 35)  # 24643  ffff00000f8713
+        temp = temp + 16664783419867137 * (pos == 42)  # 24650  0100004088343b
+        temp = temp + 12828721 * (pos == 49)  # 24657  31c0c300000000
+        temp = temp + 62576904979712 * (pos == 63)  # 24671  004531d2e93800
+        temp = temp + 1899466063872 * (pos == 77)  # 24685  00000041ba0100
+        temp = temp + 636026880 * (pos == 84)  # 24692  0000e925000000
+        temp = temp + 52425813923987456 * (pos == 91)  # 24699  000000000041ba
+        temp = temp + 24090471563266 * (pos == 98)  # 24706  02000000e91500
+        byte_store(index + pos, temp)
+        byte_store(index + pos + 1, temp / 256)
+        byte_store(index + pos + 2, temp / 65536)
+        byte_store(index + pos + 3, temp / 16777216)
+        byte_store(index + pos + 4, temp / 4294967296)
+        byte_store(index + pos + 5, temp / 1099511627776)
+        byte_store(index + pos + 6, temp / 281474976710656)
+        pos = pos + 7
+    }
+
+    # 24736 rejects offsets above capacity before subtracting. Reject
+    # counts beyond the remaining bytes, return zero for an empty range.
+    # Nonzero output descriptors branch to 24832. At 24795 retry only
+    # EINTR. Return a short read or EOF immediately. Errors go to 24960.
+    index = 8388608 + 24736 + 6267456 * byte_load(6820040)
+    pos = 0
+    while active * (pos < 84) {
+        temp = 1099528372552 * (pos == 0)  # 24736  4881ff00000100
+        temp = temp + 51791395726526223 * (pos == 7)  # 24743  0f87b3000000b8
+        temp = temp + 69851183438692352 * (pos == 14)  # 24750  000001004829f8
+        temp = temp + 178700968933704 * (pos == 21)  # 24757  4839c60f87a200
+        temp = temp + 69389391779397632 * (pos == 28)  # 24764  000031c04885f6
+        temp = temp + 20266198325888015 * (pos == 35)  # 24771  0f842900000048
+        temp = temp + 19486870287741577 * (pos == 42)  # 24778  89f2488d343b45
+        temp = temp + 169736131205 * (pos == 49)  # 24785  85d20f85270000
+        temp = temp + 1424693030498560 * (pos == 56)  # 24792  0031ff31c00f05
+        temp = temp + 68262148567499592 * (pos == 63)  # 24799  4883f8fc0f84f2
+        temp = temp + 4433803338579967 * (pos == 70)  # 24806  ffffff4885c00f
+        temp = temp + 214404767452808 * (pos == 77)  # 24813  888e000000c300
+        byte_store(index + pos, temp)
+        byte_store(index + pos + 1, temp / 256)
+        byte_store(index + pos + 2, temp / 65536)
+        byte_store(index + pos + 3, temp / 16777216)
+        byte_store(index + pos + 4, temp / 4294967296)
+        byte_store(index + pos + 5, temp / 1099511627776)
+        byte_store(index + pos + 6, temp / 281474976710656)
+        pos = pos + 7
+    }
+
+    # 24832 preserves the original count in r10 across syscall.
+    # At 24838 retry EINTR. Zero progress or another error goes to 24912.
+    # Advance rsi and reduce rdx for partial writes. Return the full count.
+    index = 8388608 + 24832 + 6267456 * byte_load(6820040)
+    pos = 0
+    while active * (pos < 49) {
+        temp = 52022882805975364 * (pos == 0)  # 24832  4489d74989d2b8
+        temp = temp + 20271760305815553 * (pos == 7)  # 24839  010000000f0548
+        temp = temp + 72039469544175747 * (pos == 14)  # 24846  83f8fc0f84efff
+        temp = temp + 39986766237204479 * (pos == 21)  # 24853  ffff4885c00f8e
+        temp = temp + 55733454137983024 * (pos == 28)  # 24860  300000004801c6
+        temp = temp + 72016384091105608 * (pos == 35)  # 24867  4829c20f85daff
+        temp = temp + 215300424138751 * (pos == 42)  # 24874  ffff4c89d0c300
+        byte_store(index + pos, temp)
+        byte_store(index + pos + 1, temp / 256)
+        byte_store(index + pos + 2, temp / 65536)
+        byte_store(index + pos + 3, temp / 16777216)
+        byte_store(index + pos + 4, temp / 4294967296)
+        byte_store(index + pos + 5, temp / 1099511627776)
+        byte_store(index + pos + 6, temp / 281474976710656)
+        pos = pos + 7
+    }
+
     # Write failure: fd 2 exits 74 directly, fd 1 reports C0R-6.
     index = (8413520 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
     # cmp edi,2.
@@ -3159,102 +2941,44 @@ fn main() {
     byte_store(index + 12, temp)
     temp = temp / 256
     byte_store(index + 13, temp)
-    # Range fault: status 70.
-    index = (8413536 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov r13d,suffix; mov r14d,length; mov r12d,status.
-    byte_store(index + 0, 65)
-    byte_store(index + 1, 189)
-    temp = 4194304 + 25152 + 6283840 * byte_load(6820040)
-    byte_store(index + 2, temp)
-    byte_store(index + 2 + 1, (temp) / 256)
-    byte_store(index + 2 + 2, (temp) / 65536)
-    byte_store(index + 2 + 3, (temp) / 16777216)
-    byte_store(index + 6, 65)
-    byte_store(index + 7, 190)
-    byte_store(index + 8, 65)
-    byte_store(index + 9, 0)
-    byte_store(index + 10, 0)
-    byte_store(index + 11, 0)
-    byte_store(index + 12, 65)
-    byte_store(index + 13, 188)
-    byte_store(index + 14, 70)
-    byte_store(index + 15, 0)
-    byte_store(index + 16, 0)
-    byte_store(index + 17, 0)
-    # jmp runtime_fault_prefix.
-    byte_store(index + 18, 233)
-    temp = 4294967296 + (25024 + 6267456 * byte_load(6820040)) - (24951 + 6267456 * byte_load(6820040))
-    byte_store(index + 19, temp)
-    temp = temp / 256
-    byte_store(index + 20, temp)
-    temp = temp / 256
-    byte_store(index + 21, temp)
-    temp = temp / 256
-    byte_store(index + 22, temp)
-    # Read fault: status 74.
-    index = (8413568 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov r13d,suffix; mov r14d,length; mov r12d,status.
-    byte_store(index + 0, 65)
-    byte_store(index + 1, 189)
-    temp = 4194304 + 25232 + 6283840 * byte_load(6820040)
-    byte_store(index + 2, temp)
-    byte_store(index + 2 + 1, (temp) / 256)
-    byte_store(index + 2 + 2, (temp) / 65536)
-    byte_store(index + 2 + 3, (temp) / 16777216)
-    byte_store(index + 6, 65)
-    byte_store(index + 7, 190)
-    byte_store(index + 8, 58)
-    byte_store(index + 9, 0)
-    byte_store(index + 10, 0)
-    byte_store(index + 11, 0)
-    byte_store(index + 12, 65)
-    byte_store(index + 13, 188)
-    byte_store(index + 14, 74)
-    byte_store(index + 15, 0)
-    byte_store(index + 16, 0)
-    byte_store(index + 17, 0)
-    # jmp runtime_fault_prefix.
-    byte_store(index + 18, 233)
-    temp = 4294967296 + (25024 + 6267456 * byte_load(6820040)) - (24983 + 6267456 * byte_load(6820040))
-    byte_store(index + 19, temp)
-    temp = temp / 256
-    byte_store(index + 20, temp)
-    temp = temp / 256
-    byte_store(index + 21, temp)
-    temp = temp / 256
-    byte_store(index + 22, temp)
-    # Output fault: status 74.
-    index = (8413600 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
-    # mov r13d,suffix; mov r14d,length; mov r12d,status.
-    byte_store(index + 0, 65)
-    byte_store(index + 1, 189)
-    temp = 4194304 + 25312 + 6283840 * byte_load(6820040)
-    byte_store(index + 2, temp)
-    byte_store(index + 2 + 1, (temp) / 256)
-    byte_store(index + 2 + 2, (temp) / 65536)
-    byte_store(index + 2 + 3, (temp) / 16777216)
-    byte_store(index + 6, 65)
-    byte_store(index + 7, 190)
-    byte_store(index + 8, 61)
-    byte_store(index + 9, 0)
-    byte_store(index + 10, 0)
-    byte_store(index + 11, 0)
-    byte_store(index + 12, 65)
-    byte_store(index + 13, 188)
-    byte_store(index + 14, 74)
-    byte_store(index + 15, 0)
-    byte_store(index + 16, 0)
-    byte_store(index + 17, 0)
-    # jmp runtime_fault_prefix.
-    byte_store(index + 18, 233)
-    temp = 4294967296 + (25024 + 6267456 * byte_load(6820040)) - (25015 + 6267456 * byte_load(6820040))
-    byte_store(index + 19, temp)
-    temp = temp / 256
-    byte_store(index + 20, temp)
-    temp = temp / 256
-    byte_store(index + 21, temp)
-    temp = temp / 256
-    byte_store(index + 22, temp)
+
+    # Three 23-byte stubs at 32-byte intervals. C0R-004 uses status 70.
+    # C0R-005 and C0R-006 use 74. Their strings are spaced 80 bytes apart.
+    pos = 0
+    while active * (pos < 3) {
+        index = 8388608 + 24928 + 32 * pos + 6267456 * byte_load(6820040)
+        # Load r13d, r14d and r12d with suffix address, length and exit status.
+        byte_store(index + 0, 65)
+        byte_store(index + 1, 189)
+        temp = 4194304 + 25152 + 80 * pos + 6283840 * byte_load(6820040)
+        byte_store(index + 2, temp)
+        byte_store(index + 2 + 1, (temp) / 256)
+        byte_store(index + 2 + 2, (temp) / 65536)
+        byte_store(index + 2 + 3, (temp) / 16777216)
+        byte_store(index + 6, 65)
+        byte_store(index + 7, 190)
+        byte_store(index + 8, 65 * (pos == 0) + 58 * (pos == 1) + 61 * (pos == 2))
+        byte_store(index + 9, 0)
+        byte_store(index + 10, 0)
+        byte_store(index + 11, 0)
+        byte_store(index + 12, 65)
+        byte_store(index + 13, 188)
+        byte_store(index + 14, 70 + 4 * (pos != 0))
+        byte_store(index + 15, 0)
+        byte_store(index + 16, 0)
+        byte_store(index + 17, 0)
+        # Jump to the common prefix at 25024 from the end of this stub.
+        byte_store(index + 18, 233)
+        temp = 25024 - (24951 + 32 * pos)
+        byte_store(index + 19, temp)
+        temp = temp / 256
+        byte_store(index + 20, temp)
+        temp = temp / 256
+        byte_store(index + 21, temp)
+        temp = temp / 256
+        byte_store(index + 22, temp)
+        pos = pos + 1
+    }
     # Fault prefix joins the existing EINTR/partial-write diagnostic loop.
     index = (8413632 + 6267456 * byte_load(6820040)) * active + 8384512 * (active == 0)
     # mov rsi,r8; mov rdx,r9; mov ebx,2 (prefix then suffix).

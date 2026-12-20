@@ -112,6 +112,19 @@ class CanonicalIrTests(unittest.TestCase):
         self.assertIn(b"call type=never", lines[7])
         self.assertIn(b" noreturn has-bottom ", lines[7])
         self.assertEqual((rows[7][2], rows[7][5]), (1, 1))
+
+        # A load whose binding never finishes still has an emission cursor.
+        wire, rows, lines = self.inspect(b"fn stop()->!{while 1{}}fn main(){let x=stop() return x}")
+        self.assertEqual((rows[10][0], rows[10][1], rows[10][12]), (4, 3, 7))
+        self.assertIn(b"load type=never ", lines[10])
+        cursor = rows[10][14]
+        self.assertEqual(cursor, rows[8][14] + 45)
+        image = checked(self.back, wire)
+        # Anchor the cursor in the ELF independently of both reported rows.
+        self.assertEqual(image[cursor - 5], 0xE9)
+        self.assertEqual(cursor + struct.unpack_from("<i", image, cursor - 4)[0], 0x600C00)
+        self.assertEqual(image[cursor:cursor + 14], bytes(14))
+
         # A numeric user call must not be resolved by spelling.
         _, rows, lines = self.inspect(
             b'fn bytes_len(s:bytes)->i64{return 8} fn main(){return bytes_len("x")}')
@@ -261,6 +274,14 @@ class CanonicalIrTests(unittest.TestCase):
         self.assertEqual(first[0], 58)
         for entry in (237, 6291457):
             mutate(mixed, 3, 14, first[14], entry)
+
+        # The row reader checks the layout envelope, not actual code
+        # placement. A suppressed subtree may retain the final cursor.
+        for view, row, limit in ((valid, 1, 24000), (mixed, 3, 6291456)):
+            at_limit = bytearray(view)
+            pos = HEADER.size + (row - 1) * ROW.size
+            struct.pack_into("<I", at_limit, pos + 36, limit)
+            self.assertIn(f" entry={limit} ".encode(), checked(self.reader, at_limit))
 
         for i, raw in enumerate(cases):
             with self.subTest(case=i):

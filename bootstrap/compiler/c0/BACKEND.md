@@ -8,6 +8,37 @@ after the same validation and code generation. Byte 6820184 records
 the request. The output buffer holds either ELF or NQIL. The request
 changes neither compiler profile selection nor the source grammar.
 
+## Stream helper encoding
+
+The backend writes the same x86_64 helpers in the default and wide
+layouts. It unpacks fixed instructions from positive seven-byte words
+during compilation. Each loop writes the low byte first. Its comments
+give the corresponding bytes in machine order. Empty words cover zero
+padding. Seven bytes keep every literal within checked signed i64.
+
+For the narrow layout, add 0x400000 to each offset below. Add another
+6,267,456 for wide code. Locate bytes through the executable `PT_LOAD`
+segment in a compact file.
+
+| Offset | Operation |
+| --- | --- |
+| 24608, 24640 | Check the byte index, then load or store one byte |
+| 24672, 24688, 24704 | Select stdin, stdout or stderr |
+| 24736 | Check both ends of the range and dispatch the transfer |
+| 24928, 24960, 24992 | Set the fault text, length and exit status |
+| 25024 | Report the common diagnostic prefix |
+
+The sixteen relative branches in the helper block shift with their
+targets. A separate loop writes the three fault stubs. Their text
+starts at 25152, 25232 and 25312, shifted by 6,283,840 in wide data.
+The bounds checks and the compiler profile still use their respective
+arena sizes. No unpacking runs in the emitted user program.
+
+When changing these instructions, update the machine-order comments,
+check the destinations of the relative branches and validate the
+fault stubs against the declared runtime errors. Review the full
+416-byte region before accepting a new fixture digest.
+
 ## C0.42 byte access
 
 For [NQAF/15](BYTE_ACCESS.md) require complete identifiers on both

@@ -242,9 +242,11 @@ integer and byte boundaries are rejected. The C0.41 backend uses 241,404
 source bytes, 55,808 tokens and 46,139 nodes, leaving 20,740 source bytes.
 The experimental C0.42 pair still processes both compiler sources as
 NQAF/5. The frontend consumes 101,029 source bytes, 22,243 tokens and
-19,224 nodes. With IR inspection the backend consumes 251,368 source
-bytes, 57,936 tokens and 47,957 nodes. That leaves 10,776 source bytes
-and 7,600 tokens. Larger features need to account for these limits.
+19,224 nodes. With IR inspection and the
+[packed stream helpers](../../bootstrap/compiler/c0/BACKEND.md#stream-helper-encoding),
+the backend consumes 243,056 source bytes, 55,775 tokens and 45,874
+nodes. This leaves 19,088 source bytes, 9,761 tokens and 19,662 nodes
+within the current limits. Larger features need to account for all three.
 Default programs keep 64 KiB of byte storage. The explicit compiler profile
 maps 16 MiB RW/NX. Preserve the B0-built boundary and the C0.25 emitter gates.
 R0 remains the compatibility oracle. LLVM parity growth is no longer a project

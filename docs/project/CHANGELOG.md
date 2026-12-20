@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Recover 8,312 source bytes in the Core backend by
+  [packing the fixed stream instructions](../../bootstrap/compiler/c0/BACKEND.md#stream-helper-encoding).
+  Keep byte access, stream I/O and runtime fault handling byte-compatible.
+
 - Inspect checked types, resolved calls, frame slots and branch decisions with
   [`nqlc --backend canonical --dump-ir`](../../bootstrap/compiler/c0/IR_INSPECTION.md).
   The experimental driver only runs the pinned reader. Generation checks

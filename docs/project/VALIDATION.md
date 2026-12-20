@@ -7,6 +7,43 @@ was published on 2026-10-29 from
 `26ad9b80b5a3164a20854ce3e3798642fba3f15e`. This does not promote Stable,
 Full Compiler, formal self-hosting or whole-language security qualification.
 
+## Stream helpers and code cursors
+
+For each fresh component pair run the stream and EOF selector. It
+locates the helpers through the ELF program headers, checks the three
+active instruction templates and verifies that static byte access
+alone leaves the region zero. Require all sixteen relative targets,
+the three fault stubs and the existing descriptor and range behavior.
+Also check both cursor ceilings in the lowering suite and the suppressed
+load after a non-returning initializer in both generated pairs.
+
+To reproduce a change in source capacity, compile both component sources
+with the explicit compiler profile. Read source length, row count,
+root ID and token count as four little-endian u32 values at NQAF/5
+offset 8. Check that the source length matches the input without the
+profile header and that the root equals the row count. Rebuild the
+backend seed from B0 and compare emitted programs on both layouts.
+
+Run the extra host suites separately from the generation selectors
+and the smaller transport subset in the bootstrap gate.
+
+```sh
+python3 -B tests/bootstrap/test_c0_runtime_io.py RuntimeTests -v
+python3 -B tests/bootstrap/test_c0_capacity_pipeline.py -v
+```
+
+Require `test_bad_ranges` in the first command. In the second, run
+each signal and stage combination with its own installation, processes
+and temporary paths. Check child termination, output identity and absence
+of residue before teardown. Verify cleanup before marker publication
+and after wrapper exit, including a worker in a separate process group.
+Check Linux procfs and operational Python pidfd support before starting
+an intentional orphan. Never use a marker PID to select a signal target.
+Wait for direct children. Check observed session workers for termination
+before moving on. The adopting parent reaps orphaned grandchildren.
+Report unverified cleanup of identified workers even if other workers
+exit normally. Keep failed transcripts separate from successful runs.
+
 ## Core IR projection qualification
 
 Run the four [lowering tests](../../tests/bootstrap/test_c0_lowering.py)

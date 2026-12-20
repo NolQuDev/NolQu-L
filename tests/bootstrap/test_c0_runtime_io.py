@@ -145,7 +145,57 @@ class RuntimeTests(unittest.TestCase):
         self.value("fn f(n){if n {byte_store(n,n) f(n-1)} return byte_load(n)} "
                    "fn main(){f(10) return byte_load(10)+byte_load(9)}", 19)
 
+    def check_stream_layout(self, artifact, wide, expected):
+        # Compact ELFs can use a non-identity file mapping for the runtime.
+        # Locate the helper block through its executable segment.
+        table, = struct.unpack_from("<Q", artifact, 32)
+        stride, count = struct.unpack_from("<HH", artifact, 54)
+        address = 0x400000 + 24608 + 6267456 * wide
+        matches = []
+        for i in range(count):
+            kind, flags, offset, start, _, size, mem, _ = struct.unpack_from(
+                "<II6Q", artifact, table + stride * i)
+            if kind == 1 and start <= address and address + 416 <= start + size:
+                self.assertEqual(flags, 5)
+                self.assertLessEqual(size, mem)
+                self.assertLessEqual(offset + size, len(artifact))
+                matches.append(offset + address - start)
+        self.assertEqual(len(matches), 1)
+        block = artifact[matches[0]:matches[0] + 416]
+        if expected is None:
+            self.assertEqual(block, bytes(416))
+            return
+
+        # Each pair names the end of a rel32 instruction and its target
+        # in the narrow layout. The wide layout shifts both by the same delta.
+        for pc, target in (
+            (24621, 24928), (24653, 24928), (24680, 24736), (24699, 24736),
+            (24715, 24736), (24749, 24928), (24766, 24928), (24777, 24818),
+            (24793, 24832), (24809, 24795), (24818, 24960), (24855, 24838),
+            (24864, 24912), (24876, 24838), (24921, 24117), (24926, 24992),
+        ):
+            displacement, = struct.unpack_from("<i", block, pc - 24608 - 4)
+            self.assertEqual(pc + displacement, target, pc)
+        for i, (length, status) in enumerate(((65, 70), (58, 74), (61, 74))):
+            stub = 320 + 32 * i
+            suffix = 0x400000 + 25152 + 80 * i + 6283840 * wide
+            self.assertEqual(struct.unpack_from("<I2xI2xI", block, stub + 2),
+                             (suffix, length, status))
+            displacement, = struct.unpack_from("<i", block, stub + 19)
+            self.assertEqual(stub + 23 + displacement, 416)
+        self.assertEqual(hashlib.sha256(block).hexdigest(), expected)
+
     def test_stdio_and_eof(self):
+        # Pin instruction bytes independently of the current emitter.
+        narrow = "3abcdcc73cd5a4d7b7ed7cff60240054a5a33a137dc287c778cd9ec7b6bae93c"
+        wide = "3ed2dd342c1fb3e1b8159dfbc45ebda652315c18bed542b93a829f0db0b387ab"
+        compiler = "49d98094abc70a5d31d065064111303a78dcd254a088c4c5334229402de1d08e"
+        source = "fn main(){let n=input_read(0,100) output_write(0,n)return error_write(0,0)}"
+        self.check_stream_layout(self.artifact(source), False, narrow)
+        self.check_stream_layout(self.artifact(source.ljust(8193)), True, wide)
+        self.check_stream_layout(self.artifact("NQSC\x01\x01" + "\0" * 10 + source), True, compiler)
+        self.check_stream_layout(self.artifact("fn main(){return !byte_load(0)}"), True, wide)
+        self.check_stream_layout(self.artifact('fn main(){return bytes_len("a")}'), True, None)
         self.value("fn main(){let n=input_read(0,100) let m=output_write(0,n) "
                    "return (m==n)+(input_read(0,100)==0)}", 2,
                    data=b"NolQu-L\x00\xff\n", stdout=b"NolQu-L\x00\xff\n")
