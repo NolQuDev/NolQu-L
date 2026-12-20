@@ -1,5 +1,6 @@
 """Source transport/publication tests using real canonical compiler components."""
 
+from contextlib import contextmanager, ExitStack
 import hashlib
 import json
 import os
@@ -27,9 +28,21 @@ B0 = candidate_binary("B0_COMPILER", ROOT / "bootstrap/compiler/b0/x86_64-linux/
 
 class CapacityPipelineTests(unittest.TestCase):
     def setUp(self):
-        temporary = tempfile.TemporaryDirectory(prefix="c031-pipeline-")
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.fixture = ExitStack()
+        self.addCleanup(self.fixture.close)
+        self.install_pipeline(self.fixture)
+
+    @contextmanager
+    def signal_case(self):
+        # A failed synchronization can leave a worker and its marker
+        # behind. Reap it before another signal case creates any files.
+        self.fixture.close()
+        with ExitStack() as case:
+            self.install_pipeline(case)
+            yield
+
+    def install_pipeline(self, cleanup):
+        self.root = Path(cleanup.enter_context(tempfile.TemporaryDirectory(prefix="c031-pipeline-")))
         self.install = self.root / "candidate installation"
         self.stage = self.install / STAGE.relative_to(ROOT)
         self.stage.mkdir(parents=True)
@@ -56,8 +69,7 @@ class CapacityPipelineTests(unittest.TestCase):
         self.commands.mkdir()
         self.env = {**os.environ, "TMPDIR": str(self.work)}
         self.children = []
-        self.owned_pids = set()
-        self.addCleanup(self.reap)
+        cleanup.callback(self.reap)
 
     def build(self, *args, script=None, **kwargs):
         return subprocess.run(["bash", str(script or self.script), *map(str, args)],
@@ -97,16 +109,21 @@ class CapacityPipelineTests(unittest.TestCase):
         return self.shim("qemu-x86_64", body)
 
     def wait_for(self, predicate, process=None):
-        deadline = time.monotonic() + 10
+        started = time.monotonic()
         while not predicate():
-            if time.monotonic() >= deadline or (process is not None and process.poll() is not None):
-                self.fail("owned command did not reach its synchronized marker")
+            if process is not None and process.poll() is not None:
+                self.fail(f"wrapper exited with status {process.returncode} before its marker")
+            elapsed = time.monotonic() - started
+            if elapsed >= 10:
+                goal = "worker marker" if process is not None else "test condition"
+                self.fail(f"timed out waiting for {goal} after {elapsed:.3f}s")
             time.sleep(0.01)
 
     def alive(self, pid):
         try:
             state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0]
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
+            # The process can exit between opening and reading /proc.
             return False
         return state != "Z"
 
@@ -117,21 +134,118 @@ class CapacityPipelineTests(unittest.TestCase):
         self.children.append(process)
         return process
 
-    def reap(self):
-        for marker in self.root.glob("*.pid"):
-            for value in marker.read_text().split():
-                self.owned_pids.add(int(value))
-        for pid in self.owned_pids:
-            if self.alive(pid):
+    def require_worker_cleanup(self):
+        if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+            self.fail("this worker cleanup test requires pidfd support")
+        try:
+            fd = os.pidfd_open(os.getpid())
+            try:
+                signal.pidfd_send_signal(fd, 0)
+            finally:
+                os.close(fd)
+        except OSError as exc:
+            self.fail(f"worker cleanup requires an operational pidfd: {exc}")
+
+        # Probe the exact discovery and membership operations without
+        # launching a job or disclosing any environment contents.
+        pid = os.getpid()
+        entry = Path("/proc") / str(pid)
+        try:
+            if (entry not in Path("/proc").iterdir() or os.getsid(pid) != os.getsid(0)
+                    or not self.alive(pid) or not (entry / "environ").read_bytes()):
+                self.fail("worker cleanup requires accessible procfs process metadata")
+        except (OSError, ValueError, IndexError) as exc:
+            self.fail(f"worker cleanup requires usable procfs: {type(exc).__name__}")
+
+    def session_workers(self, process, unverified):
+        # The wrapper owns a new Linux session. Bash job control assigns
+        # separate process groups to the asynchronous stages. A worker
+        # might not have reached its test-only marker before an error.
+        workers = []
+        for entry in Path("/proc").iterdir():
+            if not entry.name.isdecimal():
+                continue
+            pid = int(entry.name)
+            try:
+                if os.getsid(pid) != process.pid:
+                    continue
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            except OSError:
+                # Other users' processes may be inaccessible. Do not read
+                # their environment. Only a member we can identify matters.
                 try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-        self.owned_pids.clear()
-        for process in self.children:
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
+                    fields = (entry / "stat").read_text().rsplit(") ", 1)[1].split()
+                    if int(fields[3]) != process.pid:
+                        continue
+                except (OSError, ValueError, IndexError):
+                    continue
+            try:
+                if self.alive(pid):
+                    workers.append(pid)
+            except OSError as exc:
+                unverified[pid] = f"stat {type(exc).__name__}"
+        return workers
+
+    def finish_session(self, process):
+        # Give the wrapper trap a chance to reap all of its own jobs.
+        # Popen tracks a direct child until wait, even before any marker.
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+
+        # Never signal a number from a marker. Only a live member of this
+        # session inheriting the unique fixture directory may be stopped.
+        # Take a stable handle *before* rechecking both conditions.
+        deadline = time.monotonic() + 5
+        tag = b"TMPDIR=" + os.fsencode(self.work)
+        unverified = {}
+        while workers := self.session_workers(process, unverified):
+            if time.monotonic() >= deadline:
+                for pid in workers:
+                    unverified.setdefault(pid, "still present at deadline")
+                break
+            for pid in workers:
+                try:
+                    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+                        self.fail("cannot safely stop a surviving worker without pidfd support")
+                    fd = os.pidfd_open(pid)
+                    try:
+                        if os.getsid(pid) != process.pid or not self.alive(pid):
+                            continue
+                        env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+                        if tag in env and os.getsid(pid) == process.pid:
+                            signal.pidfd_send_signal(fd, signal.SIGKILL)
+                        else:
+                            unverified[pid] = "fixture membership mismatch"
+                    finally:
+                        os.close(fd)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                except OSError as exc:
+                    # Continue the scan so one inaccessible member cannot
+                    # prevent cleanup of another, identifiable worker.
+                    unverified[pid] = type(exc).__name__
+            time.sleep(0.01)
+        try:
             process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            for stream in (process.stdout, process.stderr):
+                stream.close()
+            if not unverified:
+                raise
+            unverified[process.pid] = "pipe timeout"
+        if unverified:
+            self.fail(f"unverified worker cleanup for session {process.pid}: {unverified}")
+
+    def reap(self):
+        with ExitStack() as cleanup:
+            while self.children:
+                cleanup.callback(self.finish_session, self.children.pop())
 
     def expected(self, source=None, profile=False):
         from c031_support import encode_profile_source
@@ -285,7 +399,9 @@ class CapacityPipelineTests(unittest.TestCase):
                 time.sleep(0.01)
             sys.exit(73)
         """)
-        self.assert_failed(self.build("--compiler-profile", self.source, self.output), 73)
+        process = self.start("--compiler-profile", self.source, self.output)
+        stdout, stderr = process.communicate(timeout=20)
+        self.assert_failed(subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr), 73)
         self.wait_for(lambda: not self.alive(int(marker.read_text())))
 
     def test_header_and_compiler_output_open_failures(self):
@@ -542,20 +658,128 @@ class CapacityPipelineTests(unittest.TestCase):
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o755)
         self.assert_clean()
 
+    def test_cleanup_failed_discovery_still_checks_next_worker(self):
+        from unittest.mock import Mock, patch
+        process = Mock(pid=31)
+        process.poll.return_value = 0
+        own = b"TMPDIR=" + os.fsencode(self.work)
+        # A hidden unrelated process and two members of the wrapper
+        # session. Only one worker can prove fixture membership.
+        scans = iter(([Path("/proc/77"), Path("/proc/32"), Path("/proc/33")], []))
+
+        def session(pid):
+            if pid == 77:
+                raise PermissionError("unrelated process")
+            return 31
+
+        with (patch.object(Path, "iterdir", side_effect=scans),
+              patch.object(os, "getsid", side_effect=session),
+              patch.object(Path, "read_text", return_value="77 (other) S 1 77 77"),
+              patch.object(self, "alive", return_value=True),
+              patch.object(os, "pidfd_open", side_effect=lambda pid: pid + 100, create=True),
+              patch.object(os, "close") as close,
+              patch.object(Path, "read_bytes", side_effect=[PermissionError(), own]),
+              patch.object(signal, "pidfd_send_signal", create=True) as send):
+            with self.assertRaisesRegex(AssertionError, "unverified.*32.*PermissionError"):
+                self.finish_session(process)
+            send.assert_called_once_with(133, signal.SIGKILL)
+            self.assertEqual([call.args for call in close.call_args_list], [(132,), (133,)])
+            process.communicate.assert_called_once()
+
+    def test_orphan_probe_fails_before_launch(self):
+        from unittest.mock import patch
+        with (patch.object(os, "pidfd_open", side_effect=PermissionError(), create=True),
+              patch.object(signal, "pidfd_send_signal", create=True),
+              patch.object(self, "start") as launch):
+            with self.assertRaisesRegex(AssertionError, "pidfd"):
+                self.orphan_fixture()
+            launch.assert_not_called()
+
+    def test_orphan_probe_rejects_unusable_procfs(self):
+        from unittest.mock import patch
+        for denied in ("iterdir", "read_text", "read_bytes"):
+            with (self.subTest(denied=denied),
+                  patch.object(Path, denied, side_effect=PermissionError()),
+                  patch.object(self, "start") as launch):
+                with self.assertRaisesRegex(AssertionError, "procfs"):
+                    self.orphan_fixture()
+                launch.assert_not_called()
+
+    def test_cleanup_ignores_untrusted_marker_pid(self):
+        from unittest.mock import patch
+        # A dead worker's numeric PID can already belong to someone else.
+        # Observe the old failure without actually signaling a process.
+        marker = self.root / "owned.pid"
+        marker.write_text(str(os.getpid()))
+        leader = self.root / "finished"
+        leader.write_text("exit 0\n")
+        process = self.start(script=leader)
+        self.assertEqual(process.wait(timeout=5), 0)
+        with (patch.object(os, "kill") as kill,
+              patch.object(os, "pidfd_open", create=True) as opened,
+              patch.object(signal, "pidfd_send_signal", create=True) as send):
+            self.reap()
+            kill.assert_not_called()
+            opened.assert_not_called()
+            send.assert_not_called()
+
+    def orphan_fixture(self):
+        self.require_worker_cleanup()
+        observed = self.root / "worker started"
+        leader = self.root / "exit early"
+        leader.write_text(
+            "set -m\n"
+            "trap '' HUP\n"
+            "sleep 8 </dev/null >/dev/null 2>&1 &\n"
+            'echo "$!" > "$1"\n')
+        return self.start(observed, script=leader), observed
+
+    def test_cleanup_after_session_leader_exit(self):
+        from unittest.mock import patch
+        process, observed = self.orphan_fixture()
+        self.assertEqual(process.wait(timeout=5), 0)
+        pid = int(observed.read_text())
+        self.assertTrue(self.alive(pid))
+        self.assertEqual(os.getsid(pid), process.pid)
+        self.assertNotEqual(os.getpgid(pid), process.pid)
+        with patch.object(signal, "pidfd_send_signal", wraps=signal.pidfd_send_signal) as send:
+            self.reap()
+            send.assert_called()
+        self.assertFalse(self.alive(pid))
+
+    def test_cleanup_before_pid_marker(self):
+        self.require_worker_cleanup()
+        # The first producer is already in its own job-control group.
+        # Use a private observation file, not a cleanup marker.
+        observed = self.root / "worker started"
+        self.shim("head", f"""
+            with open(os.devnull, "wb") as out:
+                os.dup2(out.fileno(), 1)
+                os.dup2(out.fileno(), 2)
+            child = subprocess.Popen(["sleep", "5"], stdin=subprocess.DEVNULL)
+            tmp = pathlib.Path({str(observed)!r} + ".new")
+            tmp.write_text(f"{{os.getpid()}} {{child.pid}}")
+            tmp.replace({str(observed)!r})
+            child.wait()
+        """)
+        wrapper = self.start("--compiler-profile", self.source, self.output)
+        self.wait_for(observed.exists, wrapper)
+        pids = [int(word) for word in observed.read_text().split()]
+        self.assertTrue(all(os.getsid(pid) == wrapper.pid for pid in pids))
+        self.assertTrue(all(os.getpgid(pid) != wrapper.pid for pid in pids))
+        self.assertFalse(list(self.root.glob("*.pid")))
+        self.reap()
+        self.assertIsNotNone(wrapper.returncode)
+        self.assertFalse(any(self.alive(pid) for pid in pids))
+        self.assertEqual(self.snapshot(self.output), self.old)
+
     def test_wrapper_pid_signals_reap_owned_commands(self):
         for stage in ("copy", "frontend", "backend", "rm", "rmdir", "rename", "after-rename"):
             for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-                with self.subTest(stage=stage, signal=sig):
-                    for shim in self.commands.iterdir():
-                        shim.unlink()
-                    self.output.write_bytes(self.old[0])
-                    self.output.chmod(self.old[1])
+                with self.subTest(stage=stage, signal=sig), self.signal_case():
                     marker = self.root / "owned.pid"
-                    marker.unlink(missing_ok=True)
                     ready = self.root / "owned ready"
-                    ready.unlink(missing_ok=True)
                     sock = self.root / "compiler.sock"
-                    sock.unlink(missing_ok=True)
                     block = f"""
                         child = subprocess.Popen(['sleep', '60'], stdin=subprocess.DEVNULL)
                         pathlib.Path({str(marker)!r}).write_text(str(os.getpid()) + ' ' + str(child.pid))
@@ -581,11 +805,10 @@ class CapacityPipelineTests(unittest.TestCase):
                     process = self.start("--compiler-profile", self.source, self.output)
                     self.wait_for(lambda: sock.exists() if stage in ("frontend", "backend") else ready.exists(), process)
                     pids = [int(value) for value in marker.read_text().split()]
-                    self.owned_pids.update(pids)
                     self.assertTrue(all(self.alive(pid) for pid in pids))
                     if stage in ("rename", "after-rename"):
                         self.assertEqual(list(self.work.iterdir()), [], "workspace must be gone before rename")
-                    os.kill(process.pid, sig)
+                    process.send_signal(sig)
                     try:
                         stdout, stderr = process.communicate(timeout=5)
                     except subprocess.TimeoutExpired:
@@ -598,16 +821,12 @@ class CapacityPipelineTests(unittest.TestCase):
                     else:
                         self.assertEqual(self.snapshot(self.output), self.old)
                     self.assert_clean()
-                    self.reap()
 
     def test_launch_allocation_and_completed_rename_signal_windows(self):
         # DEBUG is test-only synchronization before the next shell instruction.
         for window in ("launch", "allocated", "renamed"):
-            with self.subTest(window=window):
-                self.output.write_bytes(self.old[0])
-                self.output.chmod(self.old[1])
+            with self.subTest(window=window), self.signal_case():
                 marker = self.root / "window reached"
-                marker.unlink(missing_ok=True)
                 bash_env = self.root / "synchronize bash"
                 conditions = {
                     "launch": "[[ $BASH_COMMAND == 'active=$!' ]]",
@@ -620,7 +839,10 @@ class CapacityPipelineTests(unittest.TestCase):
                     f"    builtin printf reached > '{marker}'\n"
                     "    kill -TERM $$\n  fi\n}\ntrap window_signal DEBUG\n")
                 self.env["BASH_ENV"] = str(bash_env)
-                result = self.build("--compiler-profile", self.source, self.output)
+                process = self.start("--compiler-profile", self.source, self.output)
+                stdout, stderr = process.communicate(timeout=20)
+                result = subprocess.CompletedProcess(process.args, process.returncode,
+                                                     stdout, stderr)
                 self.assertTrue(marker.exists(), window)
                 self.assertEqual(result.returncode, 143, result.stderr)
                 if window == "renamed":
@@ -628,7 +850,6 @@ class CapacityPipelineTests(unittest.TestCase):
                 else:
                     self.assertEqual(self.snapshot(self.output), self.old)
                 self.assert_clean()
-        self.env.pop("BASH_ENV")
 
     def materializer(self, component):
         compiler = self.install / "bootstrap/compiler/b0/x86_64-linux/b0.seed"
@@ -640,21 +861,14 @@ class CapacityPipelineTests(unittest.TestCase):
 
     def materializer_lifetime(self, phases):
         for component in ("frontend", "backend"):
-            script = self.materializer(component)
             expected = (FRONTEND if component == "frontend" else BACKEND).read_bytes()
             for phase in phases:
                 for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
-                    with self.subTest(component=component, phase=phase, signal=sig):
-                        for shim in self.commands.iterdir():
-                            shim.unlink()
-                        self.output.write_bytes(self.old[0])
-                        self.output.chmod(self.old[1])
+                    with self.subTest(component=component, phase=phase, signal=sig), self.signal_case():
+                        script = self.materializer(component)
                         marker = self.root / "materializer.pid"
-                        marker.unlink(missing_ok=True)
                         ready = self.root / "materializer ready"
-                        ready.unlink(missing_ok=True)
                         sock = self.root / "materializer.sock"
-                        sock.unlink(missing_ok=True)
                         if phase == "compiler":
                             self.runner_shim(f"""
                                 pathlib.Path({str(marker)!r}).write_text(str(os.getpid()))
@@ -669,28 +883,24 @@ class CapacityPipelineTests(unittest.TestCase):
                                 os.execvp('sleep', ['sleep', '60'])
                             """))
                         process = self.start(self.output, script=script)
+                        self.wait_for(lambda: sock.exists() if phase == "compiler" else ready.exists(), process)
+                        pids = [int(value) for value in marker.read_text().split()]
+                        self.assertTrue(all(self.alive(pid) for pid in pids))
+                        if phase == "compiler":
+                            cmdline = Path(f"/proc/{pids[0]}/cmdline").read_bytes()
+                            self.assertIn(b"b0.seed", cmdline)
+                            self.assertIn(b"--compiler-profile", cmdline)
+                        process.send_signal(sig)
                         try:
-                            self.wait_for(lambda: sock.exists() if phase == "compiler" else ready.exists(), process)
-                            pids = [int(value) for value in marker.read_text().split()]
-                            self.owned_pids.update(pids)
-                            self.assertTrue(all(self.alive(pid) for pid in pids))
-                            if phase == "compiler":
-                                cmdline = Path(f"/proc/{pids[0]}/cmdline").read_bytes()
-                                self.assertIn(b"b0.seed", cmdline)
-                                self.assertIn(b"--compiler-profile", cmdline)
-                            os.kill(process.pid, sig)
-                            try:
-                                stdout, stderr = process.communicate(timeout=3)
-                            except subprocess.TimeoutExpired:
-                                self.fail("materializer-only signal left an owned command alive")
-                            self.assertEqual((process.returncode, stdout), (128 + sig, b""), stderr)
-                            self.wait_for(lambda: all(not self.alive(pid) for pid in pids))
-                            self.assertFalse(Path(f"/proc/{pids[0]}").exists())
-                            self.assertEqual(self.snapshot(self.output),
-                                             (expected, 0o755) if phase == "after-rename" else self.old)
-                            self.assert_clean()
-                        finally:
-                            self.reap()
+                            stdout, stderr = process.communicate(timeout=3)
+                        except subprocess.TimeoutExpired:
+                            self.fail("materializer-only signal left an owned command alive")
+                        self.assertEqual((process.returncode, stdout), (128 + sig, b""), stderr)
+                        self.wait_for(lambda: all(not self.alive(pid) for pid in pids))
+                        self.assertFalse(Path(f"/proc/{pids[0]}").exists())
+                        self.assertEqual(self.snapshot(self.output),
+                                         (expected, 0o755) if phase == "after-rename" else self.old)
+                        self.assert_clean()
 
     def test_materializer_signals_while_native_b0_runs(self):
         self.materializer_lifetime(("compiler",))
