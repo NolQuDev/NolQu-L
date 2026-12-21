@@ -389,7 +389,7 @@ def encode_profile_source(source):
     return b"NQSC\x01\x01" + bytes(10) + source
 
 
-def _nqaf15_name_depths(source):
+def _nqaf_name_depths(source, version):
     """Mark possible name anchors. Code has depth + 1, opaque text has zero."""
     depths = bytearray(len(source))
     depth = pos = 0
@@ -404,20 +404,20 @@ def _nqaf15_name_depths(source):
             while pos < len(source) and source[pos] != 34:
                 pos += 2 if source[pos] == 92 else 1
             if pos >= len(source):
-                raise ValueError("NQAF/15 unterminated bytes")
+                raise ValueError(f"NQAF/{version} unterminated bytes")
         elif ch == 123:
             depth += 1
             if depth > 65:
-                raise ValueError("NQAF/15 excessive brace depth")
+                raise ValueError(f"NQAF/{version} excessive brace depth")
         elif ch == 125:
             depth -= 1
             if depth < 0:
-                raise ValueError("NQAF/15 unmatched closing brace")
+                raise ValueError(f"NQAF/{version} unmatched closing brace")
         else:
             depths[pos] = depth + 1
         pos += 1
     if depth:
-        raise ValueError("NQAF/15 unclosed brace")
+        raise ValueError(f"NQAF/{version} unclosed brace")
     return depths
 
 
@@ -425,7 +425,7 @@ def decode_nqaf(data):
     if len(data) < 16 or data[:4] != b"NQAF":
         raise ValueError("invalid NQAF header")
     version = data[4]
-    if 5 <= version <= 15:
+    if 5 <= version <= 16:
         if len(data) < 32:
             raise ValueError(f"truncated NQAF/{version} header")
         (_, _, size, flags, length, count, root, tokens, dialect, profile,
@@ -478,24 +478,27 @@ def decode_nqaf(data):
     header = dict(version=version, source_length=length, node_count=count,
                   root_id=root, token_count=tokens, dialect=dialect,
                   runtime_profile=profile, source=data[size:size + length])
-    if version == 15:
+    if version >= 15:
         # A newer header alone must not reclassify an older program.
         functions, calls = set(), set()
         source = bytes(header["source"])
-        depths = _nqaf15_name_depths(source)
+        depths = _nqaf_name_depths(source, version)
+        required = ((b"bytes_at", b"bytes_len") if version == 15 else
+                    (b"buffer", b"buffer_len", b"buffer_get", b"buffer_set"))
         for kind, _, offset, span, *_ in nodes:
             if kind in (39, 42):
                 if (kind == 39 and depths[offset] != 1) or (kind == 42 and depths[offset] < 2):
-                    raise ValueError("NQAF/15 invalid function name location")
+                    raise ValueError(f"NQAF/{version} invalid function name location")
                 end = offset + span
                 for adjacent in (source[offset - 1:offset] if offset else b"", source[end:end + 1]):
                     if adjacent.isalnum() or adjacent == b"_":
-                        raise ValueError("NQAF/15 truncated function name")
+                        raise ValueError(f"NQAF/{version} truncated function name")
                 text = source[offset:end]
-                if text in (b"bytes_at", b"bytes_len"):
+                if text in required:
                     (functions if kind == 39 else calls).add(text)
         if not (calls - functions):
-            raise ValueError("NQAF/15 requires an unshadowed byte access call")
+            what = "byte access" if version == 15 else "buffer"
+            raise ValueError(f"NQAF/{version} requires an unshadowed {what} call")
     if version >= 13:
         header['return_annotations'] = annotations
     return header, nodes

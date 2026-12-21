@@ -30,14 +30,14 @@ fn main() {
     while byte_load(6820184) * (pos < count) {
         byte_store(pos, byte_load(pos + 4))
         pos = pos + 1
-    }    while got * (count < 2359329) {
+    }
+    while got * (count < 2359329) {
         got = input_read(count, 2359329 - count)
         count = count + got
     }
-    # Header size/field width are selected before any derived record address.
-    byte_store(6820040, (5 <= byte_load(4)) * (byte_load(4) <= 15))
+    # Select the wire header size before deriving a record address.
+    byte_store(6820040, (5 <= byte_load(4)) * (byte_load(4) <= 16))
     byte_store(6820041, 16 + 16 * byte_load(6820040))
-    byte_store(6820043, 1 + byte_load(6820040))
     byte_store(6820042, byte_load(4) * (byte_load(6820040) == 0) + byte_load(24) * byte_load(6820040))
     got = byte_load(8) + 256 * byte_load(9) + (65536 * byte_load(10) + 16777216 * byte_load(11)) * byte_load(6820040)
     nodes = (byte_load(10) + 256 * byte_load(11)) * (byte_load(6820040) == 0) + (byte_load(12) + 256 * byte_load(12 + 1) + 65536 * byte_load(12 + 2) + 16777216 * byte_load(12 + 3)) * byte_load(6820040)
@@ -46,7 +46,7 @@ fn main() {
     ok = ok * (0 < nodes) * (nodes <= 512 + 65024 * byte_load(6820040)) * (0 < temp) * (temp <= 512 + 65024 * byte_load(6820040))
     ok = ok * (count == byte_load(6820041) + got + byte_load(6820041) * nodes)
     ok = ok * (byte_load(0) == 78) * (byte_load(1) == 81) * (byte_load(2) == 65) * (byte_load(3) == 70)
-    ok = ok * (1 <= byte_load(4)) * (byte_load(4) <= 15) * (byte_load(5) == byte_load(6820041))
+    ok = ok * (1 <= byte_load(4)) * (byte_load(4) <= 16) * (byte_load(5) == byte_load(6820041))
     ok = ok * (byte_load(6) == 0) * (byte_load(7) == 0)
     temp = (byte_load(12) + 256 * byte_load(13)) * (byte_load(6820040) == 0) + (byte_load(16) + 256 * byte_load(16 + 1) + 65536 * byte_load(16 + 2) + 16777216 * byte_load(16 + 3)) * byte_load(6820040)
     ok = ok * (nodes == temp) * (1 <= byte_load(6820042))
@@ -55,11 +55,35 @@ fn main() {
     temp = temp * (byte_load(28) == 0) * (byte_load(29) == 0) * (byte_load(30) == 0) * (byte_load(31) == 0)
     ok = ok * ((byte_load(6820040) == 0) + byte_load(6820040) * temp)
 
+    # Keep the wire version, dialect and legacy frame policy. Once all
+    # header bounds hold, give each old record the same internal stride as
+    # a wide row. Eight little-endian pairs expand in reverse order. Pair
+    # zero preserves kind and flags, pairs 1..5 widen the five u16 fields,
+    # pairs 6..7 move *all* four reserved bytes to the two checked tails.
+    # The destination starts above the unread prefix even for pair zero.
+    pos = nodes * 8 * (byte_load(6820040) == 0)
+    while ok * (0 < pos) {
+        pos = pos - 1
+        index = 16 + got + 2 * pos
+        start = 32 + got + 4 * pos
+        byte_store(start, byte_load(index))
+        byte_store(start + 1, byte_load(index + 1))
+        byte_store(start + 2, 0)
+        byte_store(start + 3, 0)
+    }
+    # Move source only after all old records are consumed. Its new end
+    # abuts row one. At most 32 + 8192 + 512 * 32 = 24608 input bytes.
+    pos = got * (byte_load(6820040) == 0)
+    while ok * (0 < pos) {
+        pos = pos - 1
+        byte_store(32 + pos, byte_load(16 + pos))
+    }
+
     # One line index supports bounded binary location searches in later phases.
     pos = 0
     count = 1
     while ok * (pos < got) {
-        active = byte_load(byte_load(6820041) + pos) == 10
+        active = byte_load(32 + pos) == 10
         ok = ok * ((active == 0) + active * (count < 262145))
         index = (4665344 + count * 4) * active * ok + 8384512 * (active * ok == 0)
         temp = pos + 1
@@ -80,13 +104,13 @@ fn main() {
     pos = 1
     while ok * (pos <= nodes) {
         error = 2
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        length = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
-        left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
-        right = (byte_load(index + 8 * byte_load(6820043)) + 256 * byte_load(index + 8 * byte_load(6820043) + 1) + (65536 * byte_load(index + 8 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 8 * byte_load(6820043) + 3)) * byte_load(6820040))
-        next = (byte_load(index + 10 * byte_load(6820043)) + 256 * byte_load(index + 10 * byte_load(6820043) + 1) + (65536 * byte_load(index + 10 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 10 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
+        length = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
+        left = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15))
+        right = (byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19))
+        next = (byte_load(index + 20) + 256 * byte_load(index + 21) + 65536 * byte_load(index + 22) + 16777216 * byte_load(index + 23))
         byte_store(6819840, start * (start < got))
         byte_store(6819840 + 1, (start * (start < got)) / 256)
         byte_store(6819840 + 2, (start * (start < got)) / 65536)
@@ -125,11 +149,8 @@ fn main() {
         ok = ok * ((byte_load(index + 1) <= active) + temp * (2 <= byte_load(index + 1)) * (byte_load(index + 1) <= 3))
         temp = (8257535 + pos) * active * ok + 8384512 * (active * ok == 0)
         byte_store(temp, byte_load(index + 1) == 1)
-        temp = (byte_load(6820040) == 0)
-        ok = ok * ((temp == 0) + temp * (byte_load(index + 12) == 0) * (byte_load(index + 13) == 0) * (byte_load(index + 14) == 0) * (byte_load(index + 15) == 0))
-        temp = byte_load(6820040)
-        ok = ok * ((temp == 0) + temp * (byte_load(index + 2) == 0) * (byte_load(index + 3) == 0))
-        temp = temp * ((active * byte_load(index + 1)) == 0)
+        ok = ok * (byte_load(index + 2) == 0) * (byte_load(index + 3) == 0)
+        temp = (active * byte_load(index + 1)) == 0
         ok = ok * ((temp == 0) + temp * (byte_load(index + 24) == 0) * (byte_load(index + 25) == 0) * (byte_load(index + 26) == 0) * (byte_load(index + 27) == 0))
         ok = ok * ((temp == 0) + temp * (byte_load(index + 28) == 0) * (byte_load(index + 29) == 0) * (byte_load(index + 30) == 0) * (byte_load(index + 31) == 0))
         ok = ok * (0 < length) * (start < got) * (length <= got - start)
@@ -148,7 +169,7 @@ fn main() {
         ok = ok * ((pos != nodes - 1) + (pos == nodes - 1) * (byte_load(6819872) * (byte_load(6820042) < 3) + (kind == 41) * (3 <= byte_load(6820042))))
 
         # Absent IDs read designated zero scratch, never an adjacent table.
-        index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * ok * (left != 0) + 8384640 * (ok * (left != 0) == 0)
+        index = (got + left * 32) * ok * (left != 0) + 8384640 * (ok * (left != 0) == 0)
         temp = byte_load(index)
         active = (temp == 4) + (temp == 5) + (temp == 15) + (temp == 16) + (temp == 17) + (temp == 18) + (20 <= temp) * (temp <= 25) + (temp == 42) + (temp == 47) + (48 <= temp) * (temp <= 58)
         ch = byte_load(6819862) + (kind == 32) + byte_load(6819870) + (kind == 47) + (kind == 51) + (kind == 54)
@@ -160,12 +181,12 @@ fn main() {
         active = (temp == 30) + (temp == 31) + (temp == 32) + (34 <= temp) * (temp <= 38)
         active = active * (byte_load(6820042) < 3) + (temp == 39) * (3 <= byte_load(6820042))
         ok = ok * ((kind != 33) + (kind == 33) * active)
-        index = (byte_load(6820041) + got + (right - 1) * byte_load(6820041)) * ok * (right != 0) + 8384640 * (ok * (right != 0) == 0)
+        index = (got + right * 32) * ok * (right != 0) + 8384640 * (ok * (right != 0) == 0)
         temp = byte_load(index)
         active = (temp == 4) + (temp == 5) + (temp == 15) + (temp == 16) + (temp == 17) + (temp == 18) + (20 <= temp) * (temp <= 25) + (temp == 42) + (temp == 47) + (48 <= temp) * (temp <= 58)
         ch = byte_load(6819862) + byte_load(6819864) + (kind == 43)
         ok = ok * ((ch == 0) + ch * active)
-        index = (byte_load(6820041) + got + (next - 1) * byte_load(6820041)) * ok * (next != 0) + 8384640 * (ok * (next != 0) == 0)
+        index = (got + next * 32) * ok * (next != 0) + 8384640 * (ok * (next != 0) == 0)
         temp = byte_load(index)
         active = (temp == 30) + (temp == 31) + (temp == 32) + (34 <= temp) * (temp <= 41) + (temp == 44) + (temp == 45) + (temp == 46)
         ch = byte_load(6819872) * (pos != nodes - 1)
@@ -220,7 +241,7 @@ fn main() {
 
         # Only a uniquely owned literal directly under NEGATE may use the
         # exceptional magnitude 2^63. Literal entries never hold call arity.
-        index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * ok * (left != 0) + 8384640 * (ok * (left != 0) == 0)
+        index = (got + left * 32) * ok * (left != 0) + 8384640 * (ok * (left != 0) == 0)
         active = (kind == 47) * (byte_load(index) == 5) * ok
         index = (3805183 + left) * active + 8384512 * (active == 0)
         byte_store(index, 1)
@@ -251,8 +272,8 @@ fn main() {
         byte_store(index, 1)
         active = byte_load(6819872) * ok
         temp = byte_load(6819904) + 256 * byte_load(6819904 + 1) + 65536 * byte_load(6819904 + 2) + 16777216 * byte_load(6819904 + 3)
-        index = (byte_load(6820041) + got + (temp - 1) * byte_load(6820041)) * (temp != 0) + 8384640 * (temp == 0)
-        ch = (byte_load(index + 10 * byte_load(6820043)) + 256 * byte_load(index + 10 * byte_load(6820043) + 1) + (65536 * byte_load(index + 10 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 10 * byte_load(6820043) + 3)) * byte_load(6820040))
+        index = (got + temp * 32) * (temp != 0) + 8384640 * (temp == 0)
+        ch = (byte_load(index + 20) + 256 * byte_load(index + 21) + 65536 * byte_load(index + 22) + 16777216 * byte_load(index + 23))
         ok = ok * ((active * (temp != 0) == 0) + active * (temp != 0) * (ch == pos))
         index = 6819900 * active * (temp == 0) + 8384512 * ((active * (temp == 0)) == 0)
         byte_store(index, pos)
@@ -352,15 +373,15 @@ fn main() {
     count = 0
     while ok * (pos <= nodes) {
         error = 6
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        length = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
+        length = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
         byte_store(6819840 + 3, (start) / 16777216)
-        next = byte_load(byte_load(6820041) + start + ch)
+        next = byte_load(32 + start + ch)
         left = (65 <= next) * (next <= 90) + (97 <= next) * (next <= 122) + (next == 95)
         right = (48 <= next) * (next <= 57)
         byte_store(6819874, (kind == 4) + (kind == 39) + (kind == 40) + (kind == 42) + (kind == 44))
@@ -381,72 +402,72 @@ fn main() {
         ch = ch + active
 
         # Keywords are matched exactly, never by prefix.
-        left = (length == 2) * (byte_load(byte_load(6820041) + start) == 102) * (byte_load(byte_load(6820041) + 1 + start) == 110)
-        right = (length == 3) * (byte_load(byte_load(6820041) + start) == 108) * (byte_load(byte_load(6820041) + 1 + start) == 101) * (byte_load(byte_load(6820041) + 2 + start) == 116)
-        next = (length == 6) * (byte_load(byte_load(6820041) + start) == 114) * (byte_load(byte_load(6820041) + 1 + start) == 101)
-        next = next * (byte_load(byte_load(6820041) + 2 + start) == 116) * (byte_load(byte_load(6820041) + 3 + start) == 117)
-        next = next * (byte_load(byte_load(6820041) + 4 + start) == 114) * (byte_load(byte_load(6820041) + 5 + start) == 110)
-        temp = (length == 2) * (byte_load(byte_load(6820041) + start) == 105) * (byte_load(byte_load(6820041) + 1 + start) == 102)
+        left = (length == 2) * (byte_load(32 + start) == 102) * (byte_load(32 + 1 + start) == 110)
+        right = (length == 3) * (byte_load(32 + start) == 108) * (byte_load(32 + 1 + start) == 101) * (byte_load(32 + 2 + start) == 116)
+        next = (length == 6) * (byte_load(32 + start) == 114) * (byte_load(32 + 1 + start) == 101)
+        next = next * (byte_load(32 + 2 + start) == 116) * (byte_load(32 + 3 + start) == 117)
+        next = next * (byte_load(32 + 4 + start) == 114) * (byte_load(32 + 5 + start) == 110)
+        temp = (length == 2) * (byte_load(32 + start) == 105) * (byte_load(32 + 1 + start) == 102)
         byte_store(6819868, temp)
-        temp = (length == 4) * (byte_load(byte_load(6820041) + start) == 101) * (byte_load(byte_load(6820041) + 1 + start) == 108)
-        temp = temp * (byte_load(byte_load(6820041) + 2 + start) == 115) * (byte_load(byte_load(6820041) + 3 + start) == 101)
+        temp = (length == 4) * (byte_load(32 + start) == 101) * (byte_load(32 + 1 + start) == 108)
+        temp = temp * (byte_load(32 + 2 + start) == 115) * (byte_load(32 + 3 + start) == 101)
         byte_store(6819870, temp)
-        temp = (length == 5) * (byte_load(byte_load(6820041) + start) == 119) * (byte_load(byte_load(6820041) + 1 + start) == 104)
-        temp = temp * (byte_load(byte_load(6820041) + 2 + start) == 105) * (byte_load(byte_load(6820041) + 3 + start) == 108) * (byte_load(byte_load(6820041) + 4 + start) == 101)
+        temp = (length == 5) * (byte_load(32 + start) == 119) * (byte_load(32 + 1 + start) == 104)
+        temp = temp * (byte_load(32 + 2 + start) == 105) * (byte_load(32 + 3 + start) == 108) * (byte_load(32 + 4 + start) == 101)
         ok = ok * ((byte_load(6819874) == 0) + byte_load(6819874) * (left + right + next + temp + byte_load(6819868) + byte_load(6819870) == 0))
         ok = ok * ((kind != 34) + (kind == 34) * temp)
         ok = ok * ((kind != 36) + (kind == 36) * byte_load(6819868))
         ok = ok * ((kind != 37) + (kind == 37) * byte_load(6819870))
         temp = (kind == 35) + (kind == 38) + (kind == 41) + (kind == 46)
-        ok = ok * ((temp == 0) + temp * (length == 1) * (byte_load(byte_load(6820041) + start) == 125))
-        ok = ok * ((kind != 43) + (kind == 43) * (length == 1) * ((byte_load(byte_load(6820041) + start) == 44) + (byte_load(byte_load(6820041) + start) == 41)))
+        ok = ok * ((temp == 0) + temp * (length == 1) * (byte_load(32 + start) == 125))
+        ok = ok * ((kind != 43) + (kind == 43) * (length == 1) * ((byte_load(32 + start) == 44) + (byte_load(32 + start) == 41)))
         ok = ok * ((kind != 30) + (kind == 30) * right)
         ok = ok * ((kind != 32) + (kind == 32) * next)
         ok = ok * ((kind != 33) + (kind == 33) * left)
         active = (kind == 15) + (kind == 16) + (kind == 17) + (kind == 18) + (kind == 47) + (48 <= kind) * (kind <= 51) + (kind == 57)
         temp = 45 * (kind == 47) + 43 * (kind == 15) + 42 * (kind == 16) + 45 * (kind == 17) + 47 * (kind == 18)
         temp = temp + 38 * (kind == 48) + 94 * (kind == 49) + 124 * (kind == 50) + 126 * (kind == 51) + 37 * (kind == 57)
-        ok = ok * ((active == 0) + active * (length == 1) * (byte_load(byte_load(6820041) + start) == temp))
+        ok = ok * ((active == 0) + active * (length == 1) * (byte_load(32 + start) == temp))
         # /9 reserves the complete logical words; historical dialects retain
         # their already-emitted identifier graphs.
-        temp = (length == 3) * (byte_load(byte_load(6820041) + start) == 97) * (byte_load(byte_load(6820041) + start + 1) == 110) * (byte_load(byte_load(6820041) + start + 2) == 100)
-        temp = temp + (length == 2) * (byte_load(byte_load(6820041) + start) == 111) * (byte_load(byte_load(6820041) + start + 1) == 114)
-        temp = temp + (length == 3) * (byte_load(byte_load(6820041) + start) == 110) * (byte_load(byte_load(6820041) + start + 1) == 111) * (byte_load(byte_load(6820041) + start + 2) == 116)
+        temp = (length == 3) * (byte_load(32 + start) == 97) * (byte_load(32 + start + 1) == 110) * (byte_load(32 + start + 2) == 100)
+        temp = temp + (length == 2) * (byte_load(32 + start) == 111) * (byte_load(32 + start + 1) == 114)
+        temp = temp + (length == 3) * (byte_load(32 + start) == 110) * (byte_load(32 + start + 1) == 111) * (byte_load(32 + start + 2) == 116)
         ok = ok * ((byte_load(4) < 9) + (9 <= byte_load(4)) * ((byte_load(6819874) == 0) + byte_load(6819874) * (temp == 0)))
         # /13 bang is a solitary punctuation token. Keywords keep boundaries.
         active = (13 <= byte_load(4)) * (kind == 54) * (length == 1)
-        index = (byte_load(6820041) + start + 1) * (start + 1 < got) + 8384640 * (got <= start + 1)
-        ok = ok * ((active == 0) + active * (byte_load(byte_load(6820041) + start) == 33) * (byte_load(index) != 61))
+        index = (32 + start + 1) * (start + 1 < got) + 8384640 * (got <= start + 1)
+        ok = ok * ((active == 0) + active * (byte_load(32 + start) == 33) * (byte_load(index) != 61))
         active = (52 <= kind) * (kind <= 54) * (active == 0)
         temp = 97 * (kind == 52) + 111 * (kind == 53) + 110 * (kind == 54)
-        ok = ok * ((active == 0) + active * (length == 3 - (kind == 53)) * (byte_load(byte_load(6820041) + start) == temp))
+        ok = ok * ((active == 0) + active * (length == 3 - (kind == 53)) * (byte_load(32 + start) == temp))
         temp = 110 * (kind == 52) + 114 * (kind == 53) + 111 * (kind == 54)
-        ok = ok * ((active == 0) + active * (byte_load(byte_load(6820041) + start + 1) == temp))
+        ok = ok * ((active == 0) + active * (byte_load(32 + start + 1) == temp))
         temp = 100 * (kind == 52) + 116 * (kind == 54)
-        ok = ok * ((active * (kind != 53) == 0) + active * (kind != 53) * (byte_load(byte_load(6820041) + start + 2) == temp))
+        ok = ok * ((active * (kind != 53) == 0) + active * (kind != 53) * (byte_load(32 + start + 2) == temp))
         # /15 resolves access by exact name. A declaration or call span
         # must cover the whole identifier, including on either side of '_'.
-        active = active + (byte_load(4) == 15) * ((kind == 39) + (kind == 42))
-        index = (byte_load(6820041) + start - 1) * (start != 0) + 8384640 * (start == 0)
+        active = active + (15 <= byte_load(4)) * ((kind == 39) + (kind == 42))
+        index = (32 + start - 1) * (start != 0) + 8384640 * (start == 0)
         right = byte_load(index)
         temp = (65 <= right) * (right <= 90) + (97 <= right) * (right <= 122) + (48 <= right) * (right <= 57) + (right == 95)
         ok = ok * ((active == 0) + active * (temp == 0))
-        index = (byte_load(6820041) + start + length) * (start + length < got) + 8384640 * (got <= start + length)
+        index = (32 + start + length) * (start + length < got) + 8384640 * (got <= start + length)
         right = byte_load(index)
         temp = (65 <= right) * (right <= 90) + (97 <= right) * (right <= 122) + (48 <= right) * (right <= 57) + (right == 95)
         ok = ok * ((active == 0) + active * (temp == 0))
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         active = (20 <= kind) * (kind <= 25)
         temp = 60 * ((kind == 20) + (kind == 21)) + 62 * ((kind == 22) + (kind == 23))
         temp = temp + 61 * (kind == 24) + 33 * (kind == 25)
         next = (kind == 21) + (kind == 23) + (kind == 24) + (kind == 25)
-        ok = ok * ((active == 0) + active * (length == 1 + next) * (byte_load(byte_load(6820041) + start) == temp))
-        ok = ok * ((next == 0) + next * (byte_load(byte_load(6820041) + 1 + start) == 61))
+        ok = ok * ((active == 0) + active * (length == 1 + next) * (byte_load(32 + start) == temp))
+        ok = ok * ((next == 0) + next * (byte_load(32 + 1 + start) == 61))
         # Assignment and discarded call anchors equal their owned child's span.
-        index = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
-        index = (byte_load(6820041) + got + (index - 1) * byte_load(6820041)) * (index != 0) + 8384640 * (index == 0)
-        left = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        right = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
+        index = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15))
+        index = (got + index * 32) * (index != 0) + 8384640 * (index == 0)
+        left = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
+        right = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
         temp = (kind == 31) + (kind == 44)
         ok = ok * ((temp == 0) + temp * (start == left) * (length == right))
 
@@ -502,7 +523,7 @@ fn main() {
     byte_store(6820143, 0)
     while ok * (12 <= byte_load(4)) * (pos <= nodes) {
         error = 11
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         length = byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11)
@@ -561,7 +582,7 @@ fn main() {
     pos = 1
     while ok * byte_load(6820086) * (pos <= nodes) {
         error = 6
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         length = byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11)
@@ -573,12 +594,12 @@ fn main() {
         # longer unsupported punctuation run. Source spans were bounded above.
         active = (55 <= kind) * (kind <= 56)
         temp = 60 * (kind == 55) + 62 * (kind == 56)
-        ok = ok * ((active == 0) + active * (length == 2) * (byte_load(byte_load(6820041) + start) == temp) * (byte_load(byte_load(6820041) + start + 1) == temp))
-        index = (byte_load(6820041) + start - 1) * (start != 0) + 8384640 * (start == 0)
+        ok = ok * ((active == 0) + active * (length == 2) * (byte_load(32 + start) == temp) * (byte_load(32 + start + 1) == temp))
+        index = (32 + start - 1) * (start != 0) + 8384640 * (start == 0)
         right = byte_load(index)
         temp = (right == 60) + (right == 62) + (right == 61)
         ok = ok * ((active == 0) + active * (temp == 0))
-        index = (byte_load(6820041) + start + length) * (start + length < got) + 8384640 * (got <= start + length)
+        index = (32 + start + length) * (start + length < got) + 8384640 * (got <= start + length)
         right = byte_load(index)
         temp = (right == 60) + (right == 62) + (right == 61)
         ok = ok * ((active == 0) + active * (temp == 0))
@@ -664,7 +685,7 @@ fn main() {
     pos = 1
     next = 0
     while ok * (13 <= byte_load(4)) * (pos <= nodes) {
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         next = pos * (kind == 39) + next * (kind != 39)
         temp = 1 + byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3)
@@ -684,7 +705,7 @@ fn main() {
     byte_store(6820140, 0)
     while ok * (13 <= byte_load(4)) * (pos <= nodes) {
         error = 13 + 4 * (14 <= byte_load(4))
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         left = byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3)
         right = byte_load(index + 8) + 256 * byte_load(index + 8 + 1) + 65536 * byte_load(index + 8 + 2) + 16777216 * byte_load(index + 8 + 3)
@@ -752,7 +773,7 @@ fn main() {
         byte_store(6820140, byte_load(6820140) + active)
         start = start + active
         active = (ch == 3) * byte_load(6820156)
-        index = (32 + got + (pos - 1) * 32) * active + 8384640 * (active == 0)
+        index = (got + pos * 32) * active + 8384640 * (active == 0)
         right = byte_load(index + 1)
         left = (65 <= temp) * (temp <= 90) + (97 <= temp) * (temp <= 122) + (temp == 95)
         ok = ok * ((active == 0) + active * ((temp == 41) * (count == 0) + left * (count < 6)))
@@ -834,7 +855,7 @@ fn main() {
     byte_store(6820085, 0)
     while ok * (6 <= byte_load(4)) * (pos <= nodes) {
         error = 6
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = (byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3))
         length = (byte_load(index + 8) + 256 * byte_load(index + 8 + 1) + 65536 * byte_load(index + 8 + 2) + 16777216 * byte_load(index + 8 + 3))
@@ -844,7 +865,7 @@ fn main() {
         byte_store(6819840 + 3, (start) / 16777216)
         # /15 call names must start in code inside a function. The brace
         # scan records depth+1, zero for quoted bytes, 255 for comments.
-        active = (byte_load(4) == 15) * (kind == 42)
+        active = (15 <= byte_load(4)) * (kind == 42)
         temp = byte_load(6881283 + start * 4)
         ok = ok * ((active == 0) + active * (1 < temp) * (temp < 255))
         active = (kind == 45) * (count == 0)
@@ -917,7 +938,7 @@ fn main() {
     next = 0
     while ok * (6 <= byte_load(4)) * (pos < nodes) {
         error = 2
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = (byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3))
         byte_store(6819840, (start))
@@ -966,7 +987,7 @@ fn main() {
         left = (byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3))
         right = (byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3))
         ok = ok * (0 < left) * (left < nodes)
-        index = 32 + got + (pos - 1) * 32 + 12 + 4 * ch
+        index = got + pos * 32 + 12 + 4 * ch
         next = (byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3))
         active = (next != 0) * ok
         index = (6291456 + (next - 1) * 8) * active + 8384640 * (active == 0)
@@ -993,9 +1014,9 @@ fn main() {
     length = 0
     while ok * (pos <= nodes) {
         error = 7
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
@@ -1036,10 +1057,10 @@ fn main() {
     count = 0
     while ok * (3 <= byte_load(6820042)) * (pos <= nodes) {
         error = 8
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        length = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
+        length = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
@@ -1052,12 +1073,12 @@ fn main() {
         byte_store(6820064 + 1, (left) / 256)
         byte_store(6820064 + 2, (left) / 65536)
         byte_store(6820064 + 3, (left) / 16777216)
-        index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * active + 8384640 * (active == 0)
+        index = (got + left * 32) * active + 8384640 * (active == 0)
         left = active * ((kind == 42) + (kind == 39) * ((byte_load(6820064) + 256 * byte_load(6820064 + 1) + 65536 * byte_load(6820064 + 2) + 16777216 * byte_load(6820064 + 3)) < pos))
-        left = left * (length == (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040)))
-        index = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        left = left * (length == (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11)))
+        index = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         active = left * right * (ch < length)
-        right = right * ((active == 0) + active * (byte_load(byte_load(6820041) + (index + ch) * active) == byte_load(byte_load(6820041) + (start + ch) * active)))
+        right = right * ((active == 0) + active * (byte_load(32 + (index + ch) * active) == byte_load(32 + (start + ch) * active)))
         ch = ch + active
         active = left * right * (ch == length)
         count = count * (active == 0) + (byte_load(6820064) + 256 * byte_load(6820064 + 1) + 65536 * byte_load(6820064 + 2) + 16777216 * byte_load(6820064 + 3)) * active
@@ -1072,7 +1093,7 @@ fn main() {
         # Exact intrinsic fallback happens only after scanning ALL definitions.
         # A user binding with wrong arity still shadows its intrinsic namesake.
         left = active * (kind == 42) * (count == 0)
-        index = byte_load(6820041) + start
+        index = 32 + start
         temp = (length == 9) * (byte_load(index) == 98) * (byte_load(index + 1) == 121) * (byte_load(index + 2) == 116) * (byte_load(index + 3) == 101) * (byte_load(index + 4) == 95)
         temp = temp * (byte_load(index + 5) == 108) * (byte_load(index + 6) == 111) * (byte_load(index + 7) == 97) * (byte_load(index + 8) == 100)
         count = count + 513 * left * temp
@@ -1103,10 +1124,18 @@ fn main() {
 
         # /15 names are not reserved. A resolved user ID always wins,
         # even when its numeric value equals an intrinsic tag.
-        temp = left * (byte_load(4) == 15) * (byte_load(index) == 98) * (byte_load(index + 1) == 121) * (byte_load(index + 2) == 116)
+        temp = left * (15 <= byte_load(4)) * (byte_load(index) == 98) * (byte_load(index + 1) == 121) * (byte_load(index + 2) == 116)
         temp = temp * (byte_load(index + 3) == 101) * (byte_load(index + 4) == 115) * (byte_load(index + 5) == 95)
         count = count + 523 * temp * (length == 9) * (byte_load(index + 6) == 108) * (byte_load(index + 7) == 101) * (byte_load(index + 8) == 110)
         count = count + 524 * temp * (length == 8) * (byte_load(index + 6) == 97) * (byte_load(index + 7) == 116)
+
+        # /16 adds four fallbacks. The user/intrinsic tag stays separate.
+        temp = left * (byte_load(4) == 16) * (byte_load(index) == 98) * (byte_load(index + 1) == 117) * (byte_load(index + 2) == 102) * (byte_load(index + 3) == 102) * (byte_load(index + 4) == 101) * (byte_load(index + 5) == 114)
+        count = count + 525 * temp * (length == 6)
+        temp = temp * (length == 10) * (byte_load(index + 6) == 95)
+        count = count + 526 * temp * (byte_load(index + 7) == 108) * (byte_load(index + 8) == 101) * (byte_load(index + 9) == 110)
+        count = count + 527 * temp * (byte_load(index + 7) == 103) * (byte_load(index + 8) == 101) * (byte_load(index + 9) == 116)
+        count = count + 528 * temp * (byte_load(index + 7) == 115) * (byte_load(index + 8) == 101) * (byte_load(index + 9) == 116)
 
         index = (2756616 + (pos - 1) * 16) * active * ((kind == 39) + (kind == 42)) + 8384512 * (active * ((kind == 39) + (kind == 42)) == 0)
         byte_store(index, byte_load(index) + 2 * (left != 0) * (count != 0))
@@ -1114,6 +1143,7 @@ fn main() {
         index = (3805184 + count - 1) * (left == 1) + 8384640 * (left != 1)
         temp = byte_load(index) * (left == 1) + (count == 513) * (left == 2) + 2 * (514 <= count) * (count <= 517) * (left == 2) + 3 * (count == 519) * (left == 2) + 2 * (520 <= count) * (count <= 521) * (left == 2) + (count == 522) * (left == 2)
         temp = temp + (left == 2) * ((count == 523) + 2 * (count == 524))
+        temp = temp + (left == 2) * ((count == 525) + (count == 526) + 2 * (count == 527) + 3 * (count == 528))
         ok = ok * ((active * (kind == 42) == 0) + active * (kind == 42) * (count != 0) * (temp == byte_load(3805183 + pos)))
         byte_store(6819972, (byte_load(6819972) + active * (kind == 42) * (left == 2) * (count != 518) * (count < 522) * ok) != 0)
         byte_store(6820080, (byte_load(6820080) + active * (kind == 42) * (left == 2) * (518 <= count) * (count <= 519) * ok) != 0)
@@ -1122,9 +1152,10 @@ fn main() {
         temp = active * (kind == 42) * (left == 2) * ok
         byte_store(6820182, (byte_load(6820182) + temp * (count == 523)) != 0)
         byte_store(6820183, (byte_load(6820183) + temp * (count == 524)) != 0)
+        byte_store(6820185, (byte_load(6820185) + temp * (525 <= count)) != 0)
 
-        left = (kind == 39) * (length == 4) * (byte_load(byte_load(6820041) + start) == 109) * (byte_load(byte_load(6820041) + 1 + start) == 97)
-        left = left * (byte_load(byte_load(6820041) + 2 + start) == 105) * (byte_load(byte_load(6820041) + 3 + start) == 110) * active * ok
+        left = (kind == 39) * (length == 4) * (byte_load(32 + start) == 109) * (byte_load(32 + 1 + start) == 97)
+        left = left * (byte_load(32 + 2 + start) == 105) * (byte_load(32 + 3 + start) == 110) * active * ok
         ok = ok * ((left == 0) + left * (byte_load(3805183 + pos) == 0))
         index = 6819968 * left * ok + 8384512 * (left * ok == 0)
         byte_store(index, pos)
@@ -1145,13 +1176,14 @@ fn main() {
 
 
     # /15 requires actual byte access. Do not accept a re-labeled /14.
-    ok = ok * ((byte_load(4) < 15) + ((byte_load(6820182) + byte_load(6820183)) != 0))
+    ok = ok * ((byte_load(4) != 15) + (byte_load(4) == 15) * ((byte_load(6820182) + byte_load(6820183)) != 0))
+    ok = ok * ((byte_load(4) != 16) + (byte_load(4) == 16) * byte_load(6820185))
 
     # Permission uses resolved intrinsic tags and reverse-propagated statement
     # owners. Real source intervals additionally deny relinked genuine closes.
     pos = 1
     while ok * (6 <= byte_load(4)) * (pos < nodes) {
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = (byte_load(index + 4) + 256 * byte_load(index + 4 + 1) + 65536 * byte_load(index + 4 + 2) + 16777216 * byte_load(index + 4 + 3))
         byte_store(6819840, (start))
@@ -1184,10 +1216,10 @@ fn main() {
     byte_store(6815748, 0)
     byte_store(6815750, 0)
     while ok * (pos <= nodes) {
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
-        length = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
+        length = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
@@ -1215,12 +1247,12 @@ fn main() {
         byte_store(6819950 + 1, (left) / 256)
         byte_store(6819950 + 2, (left) / 65536)
         byte_store(6819950 + 3, (left) / 16777216)
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         active = (kind == 30)
         error = 7 * active + error * (active == 0)
         ok = ok * ((active == 0) + active * (count < 512))
         active = active * ok
-        left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
+        left = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15))
         index = (3870720 + count * 4) * active + 8384512 * (active == 0)
         byte_store(index, left)
         byte_store(index + 1, (left) / 256)
@@ -1240,12 +1272,12 @@ fn main() {
         active = ((kind == 4) + (kind == 40)) * (temp < next)
         index = (3870720 + (next - 1) * 4) * active + 8384640 * (active == 0)
         left = (byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3)) * active
-        index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * (left != 0) + 8384640 * (left == 0)
-        temp = (byte_load(index + 4 * byte_load(6820043)) + 256 * byte_load(index + 4 * byte_load(6820043) + 1) + (65536 * byte_load(index + 4 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 4 * byte_load(6820043) + 3)) * byte_load(6820040))
+        index = (got + left * 32) * (left != 0) + 8384640 * (left == 0)
+        temp = (byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11))
         byte_store(6819880, temp == length)
-        index = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        index = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         active = active * (temp == length) * right * (ch < length)
-        temp = byte_load(byte_load(6820041) + (index + ch) * active) == byte_load(byte_load(6820041) + (start + ch) * active)
+        temp = byte_load(32 + (index + ch) * active) == byte_load(32 + (start + ch) * active)
         right = right * ((active == 0) + active * temp)
         ch = ch + active
         temp = byte_load(6819954) + 256 * byte_load(6819954 + 1) + 65536 * byte_load(6819954 + 2) + 16777216 * byte_load(6819954 + 3)
@@ -1282,12 +1314,109 @@ fn main() {
         byte_store(6819860, active == 0)
     }
 
+    # /16. Bind each constructor to its exact source argument. The brace
+    # table distinguishes comments (255), code in a function (2..66) and
+    # quoted text (0). Only trivia and grouping may surround the complete
+    # integer. Earlier validation already checked every digit and row span.
+    # kind is a monotone source cursor. Direct initializers cannot overlap.
+    # Each step advances pos or consumes a source byte, including comments.
+    pos = 1
+    kind = 0
+    count = 0
+    ch = 0
+    while ok * (byte_load(4) == 16) * (pos <= nodes) {
+        error = 25
+        index = got + 32 * pos
+        temp = 2756608 + (pos - 1) * 16
+        active = (byte_load(index) == 42) * (byte_load(temp + 8) == 2) * (byte_load(temp + 4) == 13) * (byte_load(temp + 5) == 2)
+        temp = index * active + 8384640 * (active == 0)
+        byte_store(6819840, byte_load(temp + 4))
+        byte_store(6819841, byte_load(temp + 5))
+        byte_store(6819842, byte_load(temp + 6))
+        byte_store(6819843, byte_load(temp + 7))
+        left = byte_load(temp + 4) + 256 * byte_load(temp + 5) + 65536 * byte_load(temp + 6)
+        right = active * (ch == 0)
+        ok = ok * ((right == 0) + right * (kind <= left) * (3 <= pos))
+        kind = kind * (right == 0) + (left + 6) * right
+        temp = (index - 64) * active * ok + 8384640 * (active * ok == 0)
+        start = byte_load(temp + 4) + 256 * byte_load(temp + 5) + 65536 * byte_load(temp + 6)
+        length = byte_load(temp + 8) + 256 * byte_load(temp + 9) + 65536 * byte_load(temp + 10)
+        ok = ok * ((right == 0) + right * (byte_load(temp) == 5) * (kind < start))
+        ok = ok * ((active == 0) + active * (kind < got))
+        next = kind * active * ok
+        left = byte_load(32 + next)
+        right = byte_load(6881283 + next * 4)
+        ok = ok * ((active == 0) + active * (0 < left) * (left < 128))
+        ok = ok * ((active * (left == 13) == 0) + active * (left == 13) * (next + 1 < got) * (byte_load(33 + next) == 10))
+        index = (1 < right) * (right < 255)
+        temp = (kind < start) * (left == 40)
+        count = count + active * index * temp
+        next = (start + length <= kind) * (left == 41) * (0 < count)
+        count = count - active * index * next
+        temp = temp + next + (left == 32) + (left == 9) + (left == 10) + (left == 13)
+        next = (start <= kind) * (kind < start + length)
+        ok = ok * ((active == 0) + active * (next * index * (0 < count) + (next == 0) * ((right == 255) + index * temp)))
+        kind = kind + active
+        ch = active * ((kind < start + length) + (0 < count) != 0)
+        # Prefix row 43 must anchor this call's own closing parenthesis.
+        temp = (got + 32 * (pos - 1)) * active + 8384640 * (active == 0)
+        right = byte_load(temp + 4) + 256 * byte_load(temp + 5) + 65536 * byte_load(temp + 6)
+        ok = ok * ((active == 0) + ch + active * (ch == 0) * (kind == right + 1))
+        pos = pos + (ch == 0)
+    }
+
+    # /16. Allocate from the low end of each function's existing frame.
+    # The function row's meta+9..10 is the total in words. Constructor
+    # rows use the same field for the prior total and +11 for ownership.
+    # Prefix, literal and let adjacency is checked before using the size.
+    pos = 1
+    next = 0
+    while ok * (byte_load(4) == 16) * (pos <= nodes) {
+        index = got + 32 * pos
+        kind = byte_load(index)
+        next = pos * (kind == 39) + next * (kind != 39)
+        ch = 2756608 + (pos - 1) * 16
+        active = (kind == 42) * (byte_load(ch + 8) == 2) * (byte_load(ch + 4) == 13) * (byte_load(ch + 5) == 2)
+        temp = index * active + 8384640 * (active == 0)
+        byte_store(6819840, byte_load(temp + 4))
+        byte_store(6819841, byte_load(temp + 5))
+        byte_store(6819842, byte_load(temp + 6))
+        byte_store(6819843, byte_load(temp + 7))
+        error = 25
+        temp = (got + 32 * (pos - 2)) * active + 8384640 * (active == 0)
+        left = byte_load(temp + 48) + 256 * byte_load(temp + 49) + 65536 * byte_load(temp + 50) + 16777216 * byte_load(temp + 51)
+        right = byte_load(temp + 76) + 256 * byte_load(temp + 77) + 65536 * byte_load(temp + 78) + 16777216 * byte_load(temp + 79)
+        ok = ok * ((active == 0) + active * (next != 0) * (3 <= pos) * (byte_load(temp) == 5) * (byte_load(temp + 32) == 43) * (left == pos - 2) * (right == pos - 1))
+        temp = (ch - 32) * active + 8384640 * (active == 0)
+        length = byte_load(temp) + 256 * byte_load(temp + 1)
+        count = byte_load(temp + 2) + byte_load(temp + 3) + byte_load(temp + 4) + byte_load(temp + 5) + byte_load(temp + 6) + byte_load(temp + 7)
+        ok = ok * ((active == 0) + active * (1 <= length) * (length <= 4072) * (count == 0))
+        error = 24 * ok + error * (ok == 0)
+        temp = (index + 32) * active + 8384640 * (active == 0)
+        right = byte_load(temp + 16) + 256 * byte_load(temp + 17) + 65536 * byte_load(temp + 18) + 16777216 * byte_load(temp + 19)
+        ok = ok * ((active == 0) + active * (pos < nodes) * (byte_load(temp) == 30) * (right == pos))
+        active = active * ok
+        index = (2756617 + (next - 1) * 16) * active + 8384512 * (active == 0)
+        left = byte_load(index) + 256 * byte_load(index + 1)
+        count = left + 1 + (length + 7) / 8
+        error = 26 * active + error * (active == 0)
+        ok = ok * ((active == 0) + active * (count <= 512))
+        temp = (ch + 9) * active * ok + 8384512 * (active * ok == 0)
+        byte_store(temp, left)
+        byte_store(temp + 1, left / 256)
+        byte_store(temp + 2, 1)
+        index = index * ok + 8384512 * (ok == 0)
+        byte_store(index, count)
+        byte_store(index + 1, count / 256)
+        pos = pos + 1
+    }
 
     # /14+: map each call's uniquely owned prefix chain to its parameters.
     # pos scans once, next walks at most six strictly decreasing IDs per call.
     # Only after validation, reuse +1 of kind43 for its required value type.
     # ch is a user ID or zero. Only the first argument of write, bytes_len
-    # and bytes_at requires bytes. The index at ordinal two remains i64.
+    # and bytes_at requires bytes. Buffer access requires a local owner.
+    # count is the first parameter's type minus one. Later indices are i64.
     pos = 1
     next = 0
     ch = 0
@@ -1298,7 +1427,7 @@ fn main() {
         index = 2756608 + (pos - 1) * 16
         temp = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         ch = ch * (active == 0) + active * (byte_load(index + 8) == 1) * temp
-        count = count * (active == 0) + active * (byte_load(index + 8) == 2) * (522 <= temp) * (temp <= 524)
+        count = count * (active == 0) + active * (byte_load(index + 8) == 2) * ((522 <= temp) * (temp <= 524) + 3 * (526 <= temp) * (temp <= 528))
         right = byte_load(3805183 + next + (next == 0)) * (next != 0)
         left = (next != 0) * (ch != 0)
         index = (got + 32 * (ch + right)) * left + 8384640 * (left == 0)
@@ -1311,14 +1440,14 @@ fn main() {
         pos = pos + (next == 0)
     }
 
-    # Finite types:1=i64,2=static bytes,3=bottom (no runtime payload).
+    # Finite types:1=i64,2=static bytes,3=bottom (no payload),4=local buffer.
     # 6820181 retains the raw enclosing function flag. A bottom function
     # still rejects every inhabited return during flow validation.
     # [0x7d0000,0x7e0000) is disjoint from logical parents and discarded stores.
     pos = 1
     while ok * (12 <= byte_load(4)) * (pos <= nodes) {
         error = 12
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         left = byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)
         right = byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)
@@ -1353,9 +1482,9 @@ fn main() {
         ch = byte_load(index) + 256 * byte_load(index + 1) + 65536 * byte_load(index + 2) + 16777216 * byte_load(index + 3)
         index = (8191999 + ch) * active + 8384640 * (active == 0)
         next = next + byte_load(index) * active
-        ok = ok * ((active == 0) + active * ((next == 1) + (next == 2) + (next == 3)))
+        ok = ok * ((active == 0) + active * ((next == 1) + (next == 2) + (next == 3) + (next == 4)))
         active = kind == 43
-        ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3)) * ((left == 0) + (left != 0) * ((length == 1) + (length == 2) + (length == 3))))
+        ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3) + (count == 4)) * ((left == 0) + (left != 0) * ((length == 1) + (length == 2) + (length == 3))))
         # /12 and /13 report an incompatible aggregate at the call.
         # /14 checks every value, even after an earlier diverging argument.
         ch = active * (14 <= byte_load(4))
@@ -1366,6 +1495,7 @@ fn main() {
         ch = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         active = (kind == 42) * (byte_load(index + 8) == 2) * (ch == 522) * (byte_load(4) < 14)
         ok = ok * ((kind != 42) + (kind == 42) * (active * ((length == 2) + (length == 3)) + (active == 0) * ((left == 0) + (length == 1) + (length == 3))))
+        next = next + 3 * (kind == 42) * (byte_load(index + 8) == 2) * (ch == 525)
         active = (kind == 42) * (byte_load(index + 8) == 1)
         next = next + active * (byte_load((got + 32 * ch + 1) * active + 8384640 * (active == 0)) == 2)
         index = (8257535 + ch) * (kind == 42) * (byte_load(index + 8) == 1) + 8384640 * ((kind == 42) * (byte_load(index + 8) == 1) == 0)
@@ -1374,11 +1504,12 @@ fn main() {
         index = (8257535 + pos) * (kind == 42) + 8384512 * (kind != 42)
         byte_store(index, active)
         active = kind == 30
-        ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3)))
+        index = (2756619 + (right - 1) * 16) * active + 8384640 * (active == 0)
+        ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3) + (count == 4) * (byte_load(index) == 1)))
         index = (8191999 + left) * active * ok + 8384512 * (active * ok == 0)
         byte_store(index, count)
         active = kind == 31
-        ok = ok * ((active == 0) + active * ((count == 1) + (count == 2) + (count == 3)) * ((length == count) + (count == 3) * (length != count)))
+        ok = ok * ((active == 0) + active * (length != 4) * ((count == 1) + (count == 2) + (count == 3)) * ((length == count) + (count == 3) * (length != count)))
         index = (8191999 + pos) * ok + 8384512 * (ok == 0)
         byte_store(index, next)
         pos = pos + 1
@@ -1409,6 +1540,9 @@ fn main() {
         error = 12 + 7 * (left == 1) * (right == 2) + 8 * (left == 2) * (right == 1)
         error = error + (8 + right) * (left == 3) * ((right == 1) + (right == 2))
         error = error + 11 * (kind == 39)
+        # Keep a buffer-specific hint even for operators and discarded results.
+        next = ((length == 4) + (count == 4) + (left == 4)) != 0
+        error = error * (next == 0) + 24 * next
         active = 0
     }
 
@@ -1420,7 +1554,7 @@ fn main() {
     pos = 1
     start = 0
     while ok * (13 <= byte_load(4)) * (pos <= nodes) {
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         # NOT owns the previous root. Only consecutive NOTs can invert
         # the same i64 comparison. Other nodes end the chain immediately.
         kind = byte_load(index)
@@ -1431,11 +1565,11 @@ fn main() {
         start = active * start + (20 <= kind) * (kind <= 25) * (byte_load(8191999 + pos) == 1) * (index + 3)
         left = byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)
         right = byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)
-        index = (32 + got + (left - 1) * 32 + 2) * (left != 0) + 8384640 * (left == 0)
+        index = (got + left * 32 + 2) * (left != 0) + 8384640 * (left == 0)
         temp = byte_load(index)
-        index = (32 + got + (right - 1) * 32 + 2) * (right != 0) + 8384640 * (right == 0)
+        index = (got + right * 32 + 2) * (right != 0) + 8384640 * (right == 0)
         temp = temp + byte_load(index) + (byte_load(8191999 + pos) == 3)
-        index = 32 + got + (pos - 1) * 32 + 2
+        index = got + pos * 32 + 2
         byte_store(index, temp != 0)
         pos = pos + 1
     }
@@ -1447,7 +1581,7 @@ fn main() {
     next = 0
     start = 0
     while ok * (13 <= byte_load(4)) * (pos <= nodes) {
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         left = byte_load(index + 12) + 256 * byte_load(index + 12 + 1) + 65536 * byte_load(index + 12 + 2) + 16777216 * byte_load(index + 12 + 3)
         right = byte_load(index + 16) + 256 * byte_load(index + 16 + 1) + 65536 * byte_load(index + 16 + 2) + 16777216 * byte_load(index + 16 + 3)
@@ -1466,9 +1600,9 @@ fn main() {
         length = byte_load(index)
         index = (8191999 + right) * (right != 0) + 8384640 * (right == 0)
         temp = byte_load(index)
-        index = (32 + got + (left - 1) * 32 + 2) * (left != 0) + 8384640 * (left == 0)
+        index = (got + left * 32 + 2) * (left != 0) + 8384640 * (left == 0)
         ch = byte_load(index)
-        index = (32 + got + (right - 1) * 32 + 2) * (right != 0) + 8384640 * (right == 0)
+        index = (got + right * 32 + 2) * (right != 0) + 8384640 * (right == 0)
         right = (((kind == 30) + (kind == 31)) * byte_load(index) + ((kind == 32) + (kind == 44) + (kind == 34) + (kind == 36)) * ch) != 0
         index = 6815744 + count * 16
         active = (kind == 32) * (length != 3)
@@ -1545,9 +1679,9 @@ fn main() {
     count = 0
     while ok * byte_load(6820040) * (pos <= nodes) {
         error = 7
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
@@ -1561,7 +1695,10 @@ fn main() {
         right = (kind == 42) * byte_load(3805183 + pos) + 2 * temp + (kind == 47) + (kind == 51) + (kind == 54)
         ok = ok * (right <= count)
         count = count - right + active + temp
-        ok = ok * (count + length <= 512)
+        index = (2756617 + (next - 1) * 16) * (byte_load(4) == 16) + 8384640 * (byte_load(4) != 16)
+        left = byte_load(index) + 256 * byte_load(index + 1)
+        error = 7 + 19 * (0 < left) * ok
+        ok = ok * (count + length + left <= 512)
         index = (6029312 + (pos - 1) * 2) * (active + temp) * ok + 8384512 * ((active + temp) * ok == 0)
         left = count + length
         byte_store(index, left)
@@ -1578,9 +1715,9 @@ fn main() {
     byte_store(6820068, 0)
     while ok * (pos <= nodes) {
         error = 7
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
@@ -1690,7 +1827,7 @@ fn main() {
     byte_store(6820120, 0)
     while ok * (12 <= byte_load(4)) * (pos <= nodes) {
         error = 7
-        index = 32 + got + (pos - 1) * 32
+        index = got + pos * 32
         kind = byte_load(index)
         start = byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7)
         length = byte_load(index + 8) + 256 * byte_load(index + 9) + 65536 * byte_load(index + 10) + 16777216 * byte_load(index + 11)
@@ -1773,15 +1910,15 @@ fn main() {
     byte_store(6819944, 0)
     while ok * (pos <= nodes) {
         error = 7
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        temp = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        temp = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         byte_store(6819840, temp)
         byte_store(6819840 + 1, temp / 256)
         byte_store(6819840 + 2, temp / 65536)
         byte_store(6819840 + 3, temp / 16777216)
-        left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
-        right = (byte_load(index + 8 * byte_load(6820043)) + 256 * byte_load(index + 8 * byte_load(6820043) + 1) + (65536 * byte_load(index + 8 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 8 * byte_load(6820043) + 3)) * byte_load(6820040))
+        left = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15))
+        right = (byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19))
         byte_store(6819860, (kind == 4) * (byte_load(2363391 + pos) == 0))
         byte_store(6819862, (kind == 15) + (kind == 16) + (kind == 17) + (kind == 18) + (20 <= kind) * (kind <= 25) + (48 <= kind) * (kind <= 50) + (52 <= kind) * (kind <= 53) + (55 <= kind) * (kind <= 56) + (kind == 57))
         byte_store(6819864, (kind == 30) + (kind == 31))
@@ -1810,18 +1947,18 @@ fn main() {
         # supplied the final bit clears it. IF, WHILE and logical joins
         # consume the preceding root, so they can test its slot directly.
         temp = (kind == 54) * (13 <= byte_load(4))
-        next = temp * byte_load(got + pos * byte_load(6820041) + 3)
+        next = temp * byte_load(got + pos * 32 + 3)
         start = ((kind == 54) != start) * (next == 0)
         active = active + next
         # Only a /13 NOT looks ahead. The final kind 33 reads itself.
-        index = got + (pos + temp) * byte_load(6820041)
+        index = got + (pos + temp) * 32
         next = byte_load(index)
         active = active + temp * ((next == 34) + (next == 36) + (52 <= next) * (next <= 54))
         # A logical LHS has a nonadjacent parent. Check the full u32 ID.
         index = 7929856 + (pos - 1) * 4
         active = active + temp * (byte_load(index) + byte_load(index + 1) + byte_load(index + 2) + byte_load(index + 3) != 0)
         byte_store(6820170, active != 0)
-        index = (byte_load(6820041) + got + (left - 1) * byte_load(6820041)) * (left != 0) + 8384640 * (left == 0)
+        index = (got + left * 32) * (left != 0) + 8384640 * (left == 0)
         active = byte_load(index) == 5
         index = (3805183 + left) * (left != 0) + 8384640 * (left == 0)
         # Arity2 on a call is not the literal-only MIN tag2.
@@ -1941,6 +2078,19 @@ fn main() {
         byte_store(index + 20, 144)
         byte_store(index + 21, 144)
         byte_store(index + 22, 144)
+        # Use seven of the NOPs only for the checked constructor.
+        # lea r10,[rbp - 4096 + prior_words*8], before rdi is loaded.
+        next = 2756617 + (pos - 1) * 16
+        active = active * (byte_load(next + 2) == 1)
+        temp = 4294963200 + 8 * (byte_load(next) + 256 * byte_load(next + 1))
+        index = index * active + 8384512 * (active == 0)
+        byte_store(index + 12, 76)
+        byte_store(index + 13, 141)
+        byte_store(index + 14, 149)
+        byte_store(index + 15, temp)
+        byte_store(index + 16, temp / 256)
+        byte_store(index + 17, 255)
+        byte_store(index + 18, 255)
         # Entries/calls retain their entry/displacement offsets for relocation.
         temp = count * (kind == 39) + (count + length - 11 - 10 * byte_load(6820171)) * (kind == 42)
         active = ((kind == 39) + (kind == 42)) * ok * (byte_load(6820170) == 0)
@@ -2161,7 +2311,7 @@ fn main() {
         temp = 156 * (kind == 20) + 158 * (kind == 21) + 159 * (kind == 22)
         temp = temp + 157 * (kind == 23) + 148 * (kind == 24) + 149 * (kind == 25)
         # Complementary SETcc opcodes differ only in the low bit.
-        next = (13 <= byte_load(4)) * byte_load(got + pos * byte_load(6820041) + 3)
+        next = (13 <= byte_load(4)) * byte_load(got + pos * 32 + 3)
         byte_store(index + 4, temp + next * (1 - 2 * (temp - 2 * (temp / 2))))
         byte_store(index + 5, 192)
         byte_store(index + 6, 72)
@@ -2394,7 +2544,7 @@ fn main() {
         byte_store(index + 21, temp / 65536)
         byte_store(index + 22, temp / 16777216)
         byte_store(index + 23, 15)
-        left = (byte_load(6820041) + got + (next - 1) * byte_load(6820041)) * active + 8384640 * (active == 0)
+        left = (got + next * 32) * active + 8384640 * (active == 0)
         byte_store(index + 24, 132 + ((byte_load(left) == 53) != start))
         index = (2756608 + (next - 1) * 16) * active + 8384512 * (active == 0)
         temp = (count + 25) * active
@@ -2417,14 +2567,14 @@ fn main() {
     next = 0
     while ok * (3 <= byte_load(6820042)) * (pos <= nodes) {
         error = 7
-        index = byte_load(6820041) + got + (pos - 1) * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
-        start = (byte_load(index + 2 * byte_load(6820043)) + 256 * byte_load(index + 2 * byte_load(6820043) + 1) + (65536 * byte_load(index + 2 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 2 * byte_load(6820043) + 3)) * byte_load(6820040))
+        start = (byte_load(index + 4) + 256 * byte_load(index + 5) + 65536 * byte_load(index + 6) + 16777216 * byte_load(index + 7))
         byte_store(6819840, start)
         byte_store(6819840 + 1, (start) / 256)
         byte_store(6819840 + 2, (start) / 65536)
         byte_store(6819840 + 3, (start) / 16777216)
-        left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040))
+        left = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15))
         active = (kind == 42) * (byte_load(8257535 + pos) < 2)
         next = left * active * (byte_load(6820072) == 0) + next * (byte_load(6820072) != 0)
         active = (kind == 42) * (byte_load(8257535 + pos) < 2)
@@ -2437,6 +2587,7 @@ fn main() {
         temp = temp + ((24608 + 6267456 * byte_load(6820040)) * (left == 513) + (24640 + 6267456 * byte_load(6820040)) * (left == 514) + (24672 + 6267456 * byte_load(6820040)) * (left == 515) + (24688 + 6267456 * byte_load(6820040)) * (left == 516) + (24704 + 6267456 * byte_load(6820040)) * (left == 517)) * (ch == 2)
         temp = temp + (6293536 * (left == 518) + 6293568 * (left == 519) + 6293760 * (left == 520) + 6293824 * (left == 521) + 6294272 * (left == 522)) * (ch == 2)
         temp = temp + (6294304 * (left == 523) + 6294320 * (left == 524)) * (ch == 2)
+        temp = temp + (6294816 * (left == 525) + 6294848 * (left == 526) + 6294864 * (left == 527) + 6294880 * (left == 528)) * (ch == 2)
         temp = temp - count - 4
         ok = ok * ((active == 0) + active * (220 <= count) * (count + 4 <= 24000 + 6267456 * byte_load(6820040)) * (0 - 2147483648 <= temp) * (temp <= 2147483647))
         active = active * ok
@@ -2447,9 +2598,9 @@ fn main() {
         byte_store(index + 2, (temp) / 65536)
         byte_store(index + 3, (temp) / 16777216)
         active = active * (next != 0)
-        index = (byte_load(6820041) + got + (next - 1) * byte_load(6820041)) * active + 8384640 * (active == 0)
-        left = (byte_load(index + 6 * byte_load(6820043)) + 256 * byte_load(index + 6 * byte_load(6820043) + 1) + (65536 * byte_load(index + 6 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 6 * byte_load(6820043) + 3)) * byte_load(6820040)) * active
-        right = (byte_load(index + 8 * byte_load(6820043)) + 256 * byte_load(index + 8 * byte_load(6820043) + 1) + (65536 * byte_load(index + 8 * byte_load(6820043) + 2) + 16777216 * byte_load(index + 8 * byte_load(6820043) + 3)) * byte_load(6820040)) * active
+        index = (got + next * 32) * active + 8384640 * (active == 0)
+        left = (byte_load(index + 12) + 256 * byte_load(index + 13) + 65536 * byte_load(index + 14) + 16777216 * byte_load(index + 15)) * active
+        right = (byte_load(index + 16) + 256 * byte_load(index + 17) + 65536 * byte_load(index + 18) + 16777216 * byte_load(index + 19)) * active
         index = (3805183 + next) * active + 8384640 * (active == 0)
         temp = byte_load(index)
         ch = count - 1 - 7 * (byte_load(3805183 + pos) - temp + 1)
@@ -3860,6 +4011,31 @@ fn main() {
     byte_store(index + 13 + 2, (temp) / 65536)
     byte_store(index + 13 + 3, (temp) / 16777216)
 
+    # /16 stack storage, no allocation or global arena access.
+    # image +0x600d20..+0x600ddb, little-endian groups of seven bytes.
+    # d20  mov [r10],rdi / mov rcx,rdi / lea rdi,[r10+8] / xor eax,eax
+    #      cld / rep stosb / mov rax,r10 / ret
+    # d40  mov rax,[rdi] / ret
+    # d50  cmp rsi,[rdi] / jae d70 / movzx eax,byte [rdi+rsi+8] / ret
+    # d60  cmp rsi,[rdi] / jae d70 / mov [rdi+rsi+8],dl / xor eax,eax / ret
+    # d70  mov r13d,0xa00da0 / mov r14d,60 / jmp image+0x600000
+    #      Use r10d instead of r14d when the latter owns a mapping.
+    # da0  error[C0R-013]: buffer index out of range, check buffer_len
+    pos = 0
+    temp = 0
+    while ok * byte_load(6820185) * (pos < 188) {
+        temp = temp / 256 + 20822041317509449 * (pos == 0) + 68676321727249037 * (pos == 7) + 841017281706 * (pos == 14)
+        temp = temp + 2123466190880768 * (pos == 28) + 195 * (pos == 35) + 20266198323167232 * (pos == 42)
+        temp = temp + 19340474417624891 * (pos == 49) + 12781623 * (pos == 56) + 38293186308425728 * (pos == 63)
+        temp = temp + 215230223759188 * (pos == 70) + 3835909397020672 * (pos == 77) + 260889968800 * (pos == 84)
+        temp = temp + 281474750212352 * (pos == 91) + 32210684681191424 * (pos == 126) + 13845245069378395 * (pos == 133)
+        temp = temp + 28839511932427571 * (pos == 140) + 28268895466055014 * (pos == 147) + 9135246979135589 * (pos == 154)
+        temp = temp + 29113287406806639 * (pos == 161) + 27977521708412005 * (pos == 168) + 28541562889838699 * (pos == 175)
+        temp = temp + 11469264281458 * (pos == 182)
+        byte_store(14683424 + pos, temp - 4 * (pos == 87) * byte_load(25) * byte_load(6819972))
+        pos = pos + 1
+    }
+
     # Keep all virtual addresses. For /13 omit whole unused 64 KiB blocks
     # before the runtime at image +0x600000. Otherwise retain the original
     # contiguous layout, including /1..12 and a full code region.
@@ -3965,7 +4141,7 @@ fn main() {
     }
     pos = 1
     while ok * byte_load(6820184) * (pos <= nodes) {
-        index = got + pos * byte_load(6820041)
+        index = got + pos * 32
         kind = byte_load(index)
         start = 8388624 + (pos - 1) * 40
         left = 2494464 + (pos - 1) * 4
@@ -3987,29 +4163,27 @@ fn main() {
         byte_store(start + 5, active * (temp != 2) * byte_load(ch + 1))
         byte_store(start + 6, (13 <= byte_load(4)) * byte_load(index + 2))
         byte_store(start + 7, (13 <= byte_load(4)) * byte_load(index + 3))
-        # Widen the five verified fields. High bytes of narrow fields
-        # read only inside the same record, then mask to zero.
-        length = byte_load(6820043)
-        byte_store(start + 8, byte_load(index + 2 * length + 0))
-        byte_store(start + 9, byte_load(index + 2 * length + 1))
-        byte_store(start + 10, byte_load(index + 2 * length + 2) * byte_load(6820040))
-        byte_store(start + 11, byte_load(index + 2 * length + 3) * byte_load(6820040))
-        byte_store(start + 12, byte_load(index + 4 * length + 0))
-        byte_store(start + 13, byte_load(index + 4 * length + 1))
-        byte_store(start + 14, byte_load(index + 4 * length + 2) * byte_load(6820040))
-        byte_store(start + 15, byte_load(index + 4 * length + 3) * byte_load(6820040))
-        byte_store(start + 16, byte_load(index + 6 * length + 0))
-        byte_store(start + 17, byte_load(index + 6 * length + 1))
-        byte_store(start + 18, byte_load(index + 6 * length + 2) * byte_load(6820040))
-        byte_store(start + 19, byte_load(index + 6 * length + 3) * byte_load(6820040))
-        byte_store(start + 20, byte_load(index + 8 * length + 0))
-        byte_store(start + 21, byte_load(index + 8 * length + 1))
-        byte_store(start + 22, byte_load(index + 8 * length + 2) * byte_load(6820040))
-        byte_store(start + 23, byte_load(index + 8 * length + 3) * byte_load(6820040))
-        byte_store(start + 24, byte_load(index + 10 * length + 0))
-        byte_store(start + 25, byte_load(index + 10 * length + 1))
-        byte_store(start + 26, byte_load(index + 10 * length + 2) * byte_load(6820040))
-        byte_store(start + 27, byte_load(index + 10 * length + 3) * byte_load(6820040))
+        # Copy the five validated u32 fields from the internal record.
+        byte_store(start + 8, byte_load(index + 4))
+        byte_store(start + 9, byte_load(index + 5))
+        byte_store(start + 10, byte_load(index + 6))
+        byte_store(start + 11, byte_load(index + 7))
+        byte_store(start + 12, byte_load(index + 8))
+        byte_store(start + 13, byte_load(index + 9))
+        byte_store(start + 14, byte_load(index + 10))
+        byte_store(start + 15, byte_load(index + 11))
+        byte_store(start + 16, byte_load(index + 12))
+        byte_store(start + 17, byte_load(index + 13))
+        byte_store(start + 18, byte_load(index + 14))
+        byte_store(start + 19, byte_load(index + 15))
+        byte_store(start + 20, byte_load(index + 16))
+        byte_store(start + 21, byte_load(index + 17))
+        byte_store(start + 22, byte_load(index + 18))
+        byte_store(start + 23, byte_load(index + 19))
+        byte_store(start + 24, byte_load(index + 20))
+        byte_store(start + 25, byte_load(index + 21))
+        byte_store(start + 26, byte_load(index + 22))
+        byte_store(start + 27, byte_load(index + 23))
         # Only the roles below own a target. Other payloads are private.
         active = (kind == 4) + (kind == 40)
         ch = left * active + (right + 4) * (kind == 42) + 8384640 * (active + (kind == 42) == 0)
@@ -4396,11 +4570,23 @@ fn main() {
     length = length + 78 * (error == 17) + 69 * (error == 18)
     length = length + 93 * (error == 19) + 101 * (error == 20) + 94 * (error == 21)
     length = length + 96 * (error == 22) + 80 * (error == 23)
+    length = length + 95 * (error == 24) + 77 * (error == 25) + 80 * (error == 26)
     while (ok == 0) * (pos < length) {
         index = pos / 8
         ch = 6589451742132641850 * (index == 0) + 6715765552327045187 * (index == 1) * (error != 17) * (error <= 18)
         ch = ch + 6716047027303755843 * (index == 1) * (error == 17)
-        ch = ch + 6715484077350334531 * (index == 1) * (19 <= error)
+        ch = ch + 6715484077350334531 * (index == 1) * (19 <= error) * (error <= 25)
+        # C0B-007]: frame exceeds 4096 bytes, reduce buffer sizes or local values
+        ch = ch + 6716890352722260035 * (index == 1) * (error == 26)
+        ch = ch + (error == 26) * (2334392247160021050 * (index == 2) + 2338323018190911589 * (index == 3) + 8392847271069823028 * (index == 4) + 8458997540949095269 * (index == 5))
+        ch = ch + (error == 26) * (7306640099798705507 * (index == 6) + 2338324207964987506 * (index == 7) + 7809632559043736175 * (index == 8) + 753057117704910368 * (index == 9))
+        # buffer requires a direct let owner, use buffer_len, buffer_get or buffer_set
+        ch = ch + (error == 24) * (8243107283213623354 * (index == 2) + 7310021098310300192 * (index == 3) + 7310021023936618611 * (index == 4) + 8007528116419327075 * (index == 5))
+        ch = ch + (error == 24) * (8319591261906759287 * (index == 6) + 8243107283213623397 * (index == 7) + 8458358425358003295 * (index == 8) + 8387223540686218854 * (index == 9))
+        ch = ch + (error == 24) * (7378714103804751648 * (index == 10) + 2942728843260517 * (index == 11))
+        # buffer size must be an integer literal from 1 through 4072
+        ch = ch + (error == 25) * (8243107283213623354 * (index == 2) + 8461454895116546848 * (index == 3) + 7953674036723086451 * (index == 4) + 8243108378414311712 * (index == 5))
+        ch = ch + (error == 25) * (7809649008907480096 * (index == 6) + 2319670937465808416 * (index == 7) + 2335230160870205556 * (index == 8) + 43792150580 * (index == 9))
         ch = ch + (error == 19) * (8386658464824631354 * (index == 2) + 2318285316485571685 * (index == 3) + 7310601557487415143 * (index == 4) + 7883868285649828723 * (index == 5))
         ch = ch + (error == 19) * (7142837004997848176 * (index == 6) + 8028074745930346095 * (index == 7) + 6998705367494437998 * (index == 8) + 7306920471174914158 * (index == 9))
         ch = ch + (error == 19) * (8315178114391285874 * (index == 10) + 44802468211 * (index == 11))
@@ -4465,7 +4651,7 @@ fn main() {
         pos = pos - 1
     }
     error_write(pos + 1, (6825268 - pos) * (ok == 0))
-    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * (13 <= error) * (error <= 23)
+    index = (6823936 + (error - 1) * 128) * (error < 10) + 6825400 * (error == 10) + 6825600 * (error == 11) + 6825800 * (error == 12) + 6826000 * (13 <= error) * (error <= 26)
     length = length + byte_load(6825136 + error) * (error < 10) + 92 * (error == 10) + 86 * (error == 11) + 83 * (error == 12)
     error_write(index, length * (ok == 0))
     return ok == 0

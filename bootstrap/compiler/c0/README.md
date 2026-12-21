@@ -5,7 +5,8 @@ compiler. Its canonical source is NolQu-L Core-0 and its canonical executable
 is built by B0, not by a host compiler or assembler.
 
 The emitter described by `compiler.nq`/`c0.seed` remains C0.25. The separate
-frontend/backend source contract is experimental C0.42. See [BYTE_ACCESS.md](BYTE_ACCESS.md),
+frontend/backend source contract is experimental C0.43. See [LOCAL_BUFFERS.md](LOCAL_BUFFERS.md),
+[BYTE_ACCESS.md](BYTE_ACCESS.md),
 [SIGNATURES.md](SIGNATURES.md),
 [NEVER.md](NEVER.md),
 [STATIC_BYTES.md](STATIC_BYTES.md) and [REMAINDER.md](REMAINDER.md) and
@@ -14,10 +15,14 @@ frontend/backend source contract is experimental C0.42. See [BYTE_ACCESS.md](BYT
 [UNARY_NEGATION.md](UNARY_NEGATION.md). The C0.33 return contract remains in
 [RETURN_FLOW.md](RETURN_FLOW.md). C0.32 native behavior remains defined in
 [NATIVE_OS.md](NATIVE_OS.md). Scoped syntax/ABI/utility tests and complete-source
-component generations passed at earlier qualified checkpoints. Each changed pair, including C0.42, requires fresh
+component generations passed at earlier qualified checkpoints. Each changed pair, including C0.43, requires fresh
 exact-pair and platform qualification; those prior receipts do not qualify it.
 These are bounded component proofs, not
 Full Compiler, formal self-hosting or complete NolQu-L Safety.
+
+C0.43 adds a mutable byte sequence scoped to one local binding.
+NQAF/16 carries the same wide syntax records. The backend derives size,
+ownership and frame offsets. Try the [hex formatter](../../../examples/canonical/hex_byte.nql).
 
 C0.42 adds `bytes_len(s)` and `bytes_at(s, i)` to read immutable data.
 NQAF/15 keeps the same descriptor representation and checks bounds before
@@ -155,7 +160,7 @@ versioned AST, grammar, memory layout and provenance defined in
 builds `c0-frontend.seed` using B0. The compiler emitter remains the exact
 C0.25 `c0.seed`; component success is not Full Compiler/self-hosting success.
 
-[`backend.nql`](backend.nql) consumes NQAF/1..10, validates graph
+[`backend.nql`](backend.nql) consumes NQAF/1..16, validates graph
 ownership, function/block nesting and lexical anchors, resolves mutable i64 locals
 and parameters, and
 emits standalone ELF for `+ - * /`, checked prefix `-`, signed comparisons and nested `if/else`

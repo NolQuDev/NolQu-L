@@ -149,7 +149,7 @@ fn inspect() -> i64 {
     if byte_load(0) != 78 or byte_load(1) != 81 or byte_load(2) != 65 or byte_load(3) != 70 { return 0 }
     let version = byte_load(4)
     let width = byte_load(5)
-    if !version or version > 15 or u16(6) { return 0 }
+    if !version or version > 16 or u16(6) { return 0 }
     let length = u16(8)
     let count = u16(10)
     let root = u16(12)

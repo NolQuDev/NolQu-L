@@ -13,7 +13,7 @@ CORE = ROOT / "bootstrap/compiler/c0"
 STAGE = CORE / "x86_64-linux"
 HEADER = struct.Struct("<4s4BII")
 ROW = struct.Struct("<4BH2B8I")
-READER = "13a42de2fe9e29369ba7e575cf4b7b6926ec5246e45e234710638d3d9e15ae21"
+READER = "ad155848d3130fceed1e1f909479fa617456d04d53a130d945fb7427631c7e5b"
 MIXED = (b'fn main()->i64{let s=choose("X",1) let x=0 x=bytes_at(s,0) '
          b'return !(x!=0) and x}fn choose(s:bytes,x:i64)->bytes{if x{return s}return "?"}')
 
@@ -80,7 +80,32 @@ class CanonicalIrTests(unittest.TestCase):
         return wire, rows, lines
 
     def test_generation_lowering_contract(self):
+        local, rows, lines = self.inspect(
+            b"fn main(){let a=buffer(17) return buffer_get(a,0)}", version=16)
+        self.assertEqual((rows[2][0], rows[2][1], rows[2][12]), (6, 4, 2))
+        self.assertEqual((rows[5][0], rows[5][1], rows[5][12]), (8, 4, 525))
+        self.assertIn(b"name=buffer argc=1", lines[5])
+        self.assertEqual((rows[7][0], rows[7][1], rows[7][12]), (4, 4, 2))
+        self.assertIn(b"load type=buffer ", lines[7])
+        self.assertEqual((rows[11][0], rows[11][1], rows[11][12]), (8, 1, 527))
+        self.assertIn(b"name=buffer_get argc=2", lines[11])
+        # The first reservation starts exactly at the frame's low end.
+        self.assertIn(bytes.fromhex("4c8d9500f0ffff"), checked(self.back, local))
+
         for selected in (0, 1):
+            formatter = (ROOT / "examples/canonical/hex_byte.nql").read_bytes()
+            _, ops, formatted = self.inspect(formatter, selected, 16)
+            observed = []
+            for op_id, row in ops.items():
+                if row[0] == 8 and 525 <= row[12] <= 528:
+                    number = row[12]
+                    name, arity = (("buffer", 1), ("buffer_len", 1),
+                                   ("buffer_get", 2), ("buffer_set", 3))[number - 525]
+                    self.assertEqual(row[1], 4 if number == 525 else 1)
+                    self.assertIn(f"name={name} argc={arity}".encode(), formatted[op_id])
+                    observed.append(number)
+            self.assertEqual(observed, [525, 528, 528, 528, 526, 527])
+
             wire, rows, lines = self.inspect(MIXED, selected, 15)
             # The destination of x = ... has a binding but no temporary.
             self.assertEqual(rows[12][:5], (7, 1, 0, 0, 0))
@@ -282,6 +307,15 @@ class CanonicalIrTests(unittest.TestCase):
             pos = HEADER.size + (row - 1) * ROW.size
             struct.pack_into("<I", at_limit, pos + 36, limit)
             self.assertIn(f" entry={limit} ".encode(), checked(self.reader, at_limit))
+
+        packet = checked(self.front, b"fn main(){let a=buffer(17) return buffer_get(a,0)}")
+        buffers = checked(self.back, b"NQIV" + packet)
+        mutate(buffers, 5, 1, 4, 1)
+        mutate(buffers, 5, 12, 525, 526)
+        mutate(buffers, 11, 1, 1, 4)
+        mutate(buffers, 11, 12, 527, 528)
+        mutate(buffers, 3, 1, 1, 4)
+        cases.append(buffers[:6] + bytes([15]) + buffers[7:])
 
         for i, raw in enumerate(cases):
             with self.subTest(case=i):

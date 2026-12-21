@@ -1808,7 +1808,7 @@ def compile_nql(
     Compile a canonical .nql source with nqlc. A .nq source is accepted only
     as a legacy compatibility input. Ordinary compilation supplies an output
     and never implicitly runs. Explicit --run remains supported. Backend is
-    nasm by default; canonical selects the experimental C0.42 subset.
+    nasm by default; canonical selects the experimental C0.43 subset.
     """
     return _compile_result(source_file, flags, output_file, emit_asm, backend,
                            compiler_profile, compiler=NQLC, require_extension=True)
@@ -3589,11 +3589,11 @@ def canonical_bootstrap_status() -> dict[str, Any]:
         "architecture": "x86_64-linux",
         "current_c0": _current_c0_version(),
         "current_frontend": (
-            "C0.42" if (ROOT / "bootstrap/compiler/c0/frontend.nql").is_file()
+            "C0.43" if (ROOT / "bootstrap/compiler/c0/frontend.nql").is_file()
             else "NOT_IMPLEMENTED"
         ),
         "current_backend": (
-            "C0.42" if (ROOT / "bootstrap/compiler/c0/backend.nql").is_file()
+            "C0.43" if (ROOT / "bootstrap/compiler/c0/backend.nql").is_file()
             else "NOT_IMPLEMENTED"
         ),
         "stages": stages,
@@ -3617,6 +3617,7 @@ def canonical_bootstrap_status() -> dict[str, Any]:
         "typed_signatures_verified": False,
         "byte_access_verified": False,
         "ir_projection_verified": False,
+        "local_buffers_verified": False,
         "full_compiler_verified": False,
         "self_hosting_verified": False,
         "canonical_chain": [
@@ -3865,16 +3866,18 @@ def bootstrap_diff(stage_a: str, stage_b: str) -> dict[str, Any]:
 
 _C031_SCOPE: ContextVar[dict[str, Any] | None] = ContextVar("c031_probe", default=None)
 _C031_PROBE_SECONDS = 3000.0
-_C031_TEST_SHA256 = "13d095326d8ddf8c6abee540da7a7e7dd65b1f0f22c34ff38eb68d459843446e"
+_C031_TEST_SHA256 = "b84173edc8eef893bdc18f1c4b76a32d9d096d977410cc52e9b572a30af067a5"
 _C041_SIGNATURE_SHA256 = "e3732a91c05de0f94cb139269a5402447b650bc8ba4fe81eda2c8cc5e8cf4dd1"
 _C042_ACCESS_SHA256 = "9906e545d1a9962fdfdd2ad903a5203424f4c79bbebe0db66f25ee070d0362d5"
-_C042_LOWERING_SHA256 = "c8acf85536f8b36f7451f09547968a1eab507e6a6230f80db21019103c70b93f"
-_C042_IR_READER_SHA256 = "468deb5cf3e742bd7f568a3cdab7dbdc0e1ce698f12f9457af8516b6e9b77106"
-_C031_GATE_SHA256 = "2912c587da07738f19464d34c0a062169aa3543b49c1db03c71f1d381902e8f2"
+_C042_LOWERING_SHA256 = "8e5bd960b438eab2d98411736d0e3260dcb9bfe3b1e8c8cee00cf1942a6fd1da"
+_C042_IR_READER_SHA256 = "45d686c0c866cf06c214ebd25c2c295343ddb178e4c9bad74b2a1f8f1c06607f"
+_C043_BUFFER_SHA256 = "573fef0ce2777083e93074ae639a55c845d335fed987516b52d4e3b937dbc9a6"
+_C031_GATE_SHA256 = "293a950bddeb5d093a85de571e90926af488857407f784f9b63830ee2a8a3ab5"
 _C031_LOADED_SHA256 = _sha256(pathlib.Path(__file__))
 _C031_FLAGS = ("capacity_verified", "compiler_profile_verified", "component_generation_verified",
                "unsafe_blocks_verified", "process_arguments_verified", "syscall_abi_verified", "return_flow_verified", "unary_negation_verified", "bitwise_verified", "short_circuit_verified", "shifts_verified", "remainder_verified", "static_bytes_verified", "core_value_types_verified", "never_verified", "logical_bang_verified",
-               "typed_signatures_verified", "byte_access_verified", "ir_projection_verified")
+               "typed_signatures_verified", "byte_access_verified", "ir_projection_verified",
+               "local_buffers_verified")
 _C031_UNMEASURED = "next compiler workload not measured; Full Compiler remains NOT_IMPLEMENTED"
 _C036_SHORT_CIRCUIT_SELECTOR = "test_c0_short_circuit.ShortCircuitTests.test_generation_short_circuit_contract"
 _C036_SHORT_CIRCUIT_METHODS = (
@@ -3938,6 +3941,17 @@ _C039_STATIC_FRONTEND_METHODS = ('test_minimal_literal_is_full_span_leaf_and_v12
 _C039_STATIC_BACKEND_METHODS = ('test_independent_static_binding_and_write', 'test_all_bytes_and_both_hex_cases', 'test_empty_large_and_escaped_literals', 'test_inferred_alias_assignment_scope_and_loop', 'test_scalar_contexts_reject_strings_even_when_skipped', 'test_intrinsic_argument_types_and_write_shadowing', 'test_literal_contents_do_not_change_native_permission', 'test_wire_versions_and_leaf_validation', 'test_independent_type_validation_before_output', 'test_literal_spans_cannot_alias_or_run_backwards', 'test_high_spans_and_high_node_ids', 'test_maximum_source_literal_keeps_full_byte_count', 'test_exact_machine_descriptor_and_rx_layout', 'test_output_and_diagnostic_failures', 'test_static_handle_survives_calls_and_mapped_arena_io', 'test_bounded_wire_mutation_is_controlled', 'test_generation_static_bytes_contract')
 _C040_NEVER_SELECTOR = "test_c0_never.NeverTests.test_generation_never_and_bang_contract"
 _C040_BANG_SELECTOR = "test_c0_never_frontend.NeverFrontendTests.test_bang_token_boundaries"
+_C043_BUFFER_SELECTOR = "test_c0_local_buffers.LocalBufferTests.test_generation_local_buffer_contract"
+_C043_BUFFER_METHODS = (
+    "test_generation_local_buffer_contract",
+    "test_owner_cannot_escape_or_be_forged",
+    "test_bound_must_be_a_literal_and_fit_the_frame",
+    "test_recursion_iteration_and_value_isolation",
+    "test_resolution_shapes_and_diverging_operands",
+    "test_access_traps_and_short_circuit",
+    "test_reject_untrusted_rows_before_emission",
+    "test_frame_offsets_helpers_and_arena_cleanup",
+)
 _C042_LOWERING_SELECTOR = "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract"
 _C042_LOWERING_METHODS = (
     "test_generation_lowering_contract",
@@ -4097,6 +4111,12 @@ def _c041_signature_methods() -> tuple[str, ...]:
     return _reviewed_core_methods((
         ("signatures", "test_c0_signatures.py", "SignatureTests", _C041_SIGNATURE_METHODS),
     ))["signatures"]
+
+
+def _c043_buffer_methods() -> tuple[str, ...]:
+    return _reviewed_core_methods((
+        ("buffers", "test_c0_local_buffers.py", "LocalBufferTests", _C043_BUFFER_METHODS),
+    ))["buffers"]
 
 
 def _c042_lowering_methods() -> tuple[str, ...]:
@@ -4408,10 +4428,10 @@ def _c037_generation_oracles() -> tuple[str, ...]:
     expected = (*_C036_GENERATION_ORACLES[:4], _C037_SHIFT_SELECTOR,
                 _C038_REMAINDER_SELECTOR, _C039_STATIC_BYTES_SELECTOR,
                 _C040_NEVER_SELECTOR, _C040_BANG_SELECTOR, _C041_SIGNATURE_SELECTOR,
-                _C042_ACCESS_SELECTOR, _C042_LOWERING_SELECTOR,
+                _C042_ACCESS_SELECTOR, _C042_LOWERING_SELECTOR, _C043_BUFFER_SELECTOR,
                 *_C036_GENERATION_ORACLES[4:])
     if not isinstance(selectors, tuple) or selectors != expected:
-        raise ValueError("invalid reviewed oracle set: require all prior tests and IR projection in order")
+        raise ValueError("invalid reviewed oracle set: require all prior tests, IR projection and local buffers in order")
     # Named generation runs also select methods from otherwise quiet suites.
     groups: dict[tuple[str, str], list[str]] = {}
     for selector in selectors:
@@ -4435,13 +4455,14 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         "bootstrap/compiler/c0/frontend.nql", "bootstrap/compiler/c0/backend.nql",
         "tests/bootstrap/c031_support.py", "tests/bootstrap/c031_debugger.py",
         "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
-        "examples/canonical/ready.nql",
+        "examples/canonical/ready.nql", "examples/canonical/hex_byte.nql",
         "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
         "tests/bootstrap/c0_capacity.sh", "tests/bootstrap/c0_frontend.sh",
         "tests/bootstrap/test_c0_shifts.py", "tests/bootstrap/test_c0_remainder.py",
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
         "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/test_c0_byte_access.py",
+        "tests/bootstrap/test_c0_local_buffers.py",
         "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
         "tests/bootstrap/c0_backend.sh", "tests/bootstrap/run_tests.sh",
         "tests/shared/lib.sh", "tests/shared/run_suite.sh", "tools/nolqu_mcp.py",
@@ -4471,6 +4492,8 @@ def _c031_inputs() -> dict[str, dict[str, Any]]:
         raise ValueError("signature suite identity changed; receipt contract requires review")
     if result["tests/bootstrap/test_c0_byte_access.py"]["sha256"] != _C042_ACCESS_SHA256:
         raise ValueError("byte access suite identity changed; receipt contract requires review")
+    if result["tests/bootstrap/test_c0_local_buffers.py"]["sha256"] != _C043_BUFFER_SHA256:
+        raise ValueError("local buffer suite identity changed and requires review")
     if result["tests/bootstrap/test_c0_lowering.py"]["sha256"] != _C042_LOWERING_SHA256:
         raise ValueError("IR projection suite identity changed; receipt contract requires review")
     if result["bootstrap/compiler/c0/inspect_ir.nql"]["sha256"] != _C042_IR_READER_SHA256:
@@ -5021,9 +5044,10 @@ def _c031_validate(directory: pathlib.Path, before: dict[str, Any]) -> dict[str,
         "tests/bootstrap/test_c0_never_frontend.py", "tests/bootstrap/test_c0_never.py",
         "tests/bootstrap/test_c0_signatures.py",
         "tests/bootstrap/test_c0_byte_access.py",
+        "tests/bootstrap/test_c0_local_buffers.py",
         "tests/bootstrap/test_c0_lowering.py", "bootstrap/compiler/c0/inspect_ir.nql",
         "tests/bootstrap/c032_support.py", "examples/canonical/native_cat.nql",
-        "examples/canonical/ready.nql",
+        "examples/canonical/ready.nql", "examples/canonical/hex_byte.nql",
         "tests/bootstrap/c0_native_os.sh", "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
         "bootstrap/compiler/b0/compiler.nql0", "bootstrap/stage0/x86_64-linux/stage0.seed",
         "tests/bootstrap/fixtures/c031/predecessor/hashes.json",
@@ -5216,13 +5240,13 @@ def _c031_gate_reports(name: str, data: bytes) -> None:
                        for s in legacy("native_" + part.lower(), ("Native" + part + "Tests", count),
                                        standalone=False))
         reports = (16, 13, 17, 9, 11, 12, named("ShortCircuitTests", _c036_short_circuit_methods()),
-                   13, 29, native)
+                   13, 30, native)
     elif name == "c0_capacity":
         static = _c039_static_bytes_methods()
         never = _c040_never_methods()
         reports = (
             legacy("capacity_frontend", ("CapacityFrontendTests", 16), ("WideWireBoundaryTests", 2)),
-            legacy("capacity_backend", ("BackendStorageTests", 5), ("CapacityBackendTests", 24)),
+            legacy("capacity_backend", ("BackendStorageTests", 5), ("CapacityBackendTests", 25)),
             legacy("compiler_profile", ("CompilerProfileTests", 20)),
             named("ShiftTests", _c037_shift_methods()),
             named("RemainderTests", _c038_remainder_methods()),
@@ -5233,6 +5257,7 @@ def _c031_gate_reports(name: str, data: bytes) -> None:
             named("SignatureTests", _c041_signature_methods()),
             named("ByteAccessTests", _c042_access_methods()),
             named("CanonicalIrTests", _c042_lowering_methods()),
+            named("LocalBufferTests", _c043_buffer_methods()),
             legacy("component_generations", ("ComponentGenerationTests", 1), ("GenerationIntegrityTests", 5)),
         )
     else:
@@ -5298,7 +5323,7 @@ def _c031_gate_budget(scope: dict[str, Any], proof: dict[str, Any]) -> float:
     remaining = scope["deadline"] - time.monotonic()
     if remaining <= 0:
         proof["timed_out"] = True
-        raise ValueError("C0.42 aggregate gate budget exhausted")
+        raise ValueError("C0.43 aggregate gate budget exhausted")
     return remaining
 
 
@@ -5364,7 +5389,7 @@ def _c031_proof() -> dict[str, Any]:
                         ("c0_frontend", "frontend"),
                         ("c0_backend", "control-flow functions return-flow unary-negation bitwise "
                                        "short-circuit runtime-io capacity-backend native-os backend"),
-                        ("c0_capacity", "shifts remainder static-bytes never-bang signatures byte-access lowering "
+                        ("c0_capacity", "shifts remainder static-bytes never-bang signatures byte-access lowering local-buffers "
                                         "capacity component-generations"),
                     ):
                         command_directory = directory / name
@@ -5441,7 +5466,7 @@ def _c031_proof() -> dict[str, Any]:
 def _c031_component_probe(component: str) -> dict[str, Any]:
     state = _bootstrap_stage_state("c0_" + component)
     result: dict[str, Any] = {
-        "ok": False, component + "_version": "C0.42", "built_by": "B0",
+        "ok": False, component + "_version": "C0.43", "built_by": "B0",
         "artifact": state["artifact"], "probe_status": state["status"],
         "full_compiler_verified": False, "self_hosting_verified": False,
         **dict.fromkeys(_C031_FLAGS, False), "call_statements_verified": False,
@@ -5450,11 +5475,12 @@ def _c031_component_probe(component: str) -> dict[str, Any]:
         "byte_memory_capacity": 65536, "compiler_profile_byte_capacity": 16777216,
     }
     if component == "frontend":
-        result["format"] = "NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13, NQAF/14 and NQAF/15"
+        result["format"] = "NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13, NQAF/14, NQAF/15 and NQAF/16"
     else:
-        result.update(input_format="NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13, NQAF/14 and NQAF/15",
+        result.update(input_format="NQAF/1, NQAF/2, NQAF/3, NQAF/4, NQAF/5, NQAF/6, NQAF/7, NQAF/8, NQAF/9, NQAF/10, NQAF/11, NQAF/12, NQAF/13, NQAF/14, NQAF/15 and NQAF/16",
                       output_format="ELF64 x86_64-linux", call_depth_capacity=64,
-                      semantics="inferred local i64/static byte values; immutable program-lifetime byte literals and complete write(value) with exact global user shadows; typed parameters and returns (i64 or bytes), default i64; checked positional arguments; experimental fn f()->! has no normal result or value payload, independently checked bottom type3 and body flow, C0R-011 contract guard; lexical mutable i64 and static bytes locals/parameters; checked arithmetic and unary negation; eager i64 bitwise operations; checked signed i64 remainder (left-to-right exactly-once operands; dividend-signed result; zero divisor and INT64_MIN%-1 fault with C0R-001); checked i64 shifts (left-to-right exactly-once operands; full signed count 0..63; invalid executed count C0R-010; left discards high bits and zero-fills; right sign-extends); short-circuit and/or (zero is false, any nonzero i64 is true; and evaluates right iff left is nonzero; or evaluates right iff left is zero; left evaluated once, selected right evaluated once; normalized 0/1); logical not and ! (same unary precedence; operand evaluated once, 1 iff zero); both logical operands statically checked; comparisons; structured control flow and definite return; native calls/statements; explicit bounded byte/stream profiles; contextual unsafe scopes; argv and raw six-register Linux syscalls",
+                      semantics="checked local buffers with one lexical owner, zero initialization and C0R-013 index faults. "
+                                "Inferred local i64/static byte values; immutable program-lifetime byte literals and complete write(value) with exact global user shadows; typed parameters and returns (i64 or bytes), default i64; checked positional arguments; experimental fn f()->! has no normal result or value payload, independently checked bottom type3 and body flow, C0R-011 contract guard; lexical mutable i64 and static bytes locals/parameters; checked arithmetic and unary negation; eager i64 bitwise operations; checked signed i64 remainder (left-to-right exactly-once operands; dividend-signed result; zero divisor and INT64_MIN%-1 fault with C0R-001); checked i64 shifts (left-to-right exactly-once operands; full signed count 0..63; invalid executed count C0R-010; left discards high bits and zero-fills; right sign-extends); short-circuit and/or (zero is false, any nonzero i64 is true; and evaluates right iff left is nonzero; or evaluates right iff left is zero; left evaluated once, selected right evaluated once; normalized 0/1); logical not and ! (same unary precedence; operand evaluated once, 1 iff zero); both logical operands statically checked; comparisons; structured control flow and definite return; native calls/statements; explicit bounded byte/stream profiles; contextual unsafe scopes; argv and raw six-register Linux syscalls",
                       **dict.fromkeys(("semantic_resolution_verified", "codegen_verified", "control_flow_verified",
                                       "lexical_scope_verified", "function_calls_verified", "parameter_scope_verified",
                                       "byte_memory_verified", "stream_io_verified"), False))
@@ -5465,7 +5491,7 @@ def _c031_component_probe(component: str) -> dict[str, Any]:
     verified = proof["ok"]
     result.update(ok=verified, artifact_sha256=state["actual_sha256"], evidence=proof,
                   exit_code=proof["exit_code"], timed_out=proof["timed_out"],
-                  blocker=_C031_UNMEASURED if verified else proof.get("error", "C0.42 evidence unavailable"),
+                  blocker=_C031_UNMEASURED if verified else proof.get("error", "C0.43 evidence unavailable"),
                   probe_status=("SOURCE_AST_FRONTEND_VERIFIED" if component == "frontend" else "SOURCE_AST_TO_ELF_VERIFIED")
                   if verified else "TIMED_OUT" if proof["timed_out"] else "UNEXPECTED_RESULT")
     for key in tuple(result):
@@ -5513,7 +5539,7 @@ def run_c0_probe() -> dict[str, Any]:
         if scope["proof"] is not None:
             proof = _c031_proof()
             if not proof["ok"]:
-                error = proof.get("error", "C0.42 evidence unavailable")
+                error = proof.get("error", "C0.43 evidence unavailable")
                 for item in (result, *components):
                     for field in tuple(item):
                         if field.endswith(("_verified", "_complete", "_identical")) or field == "source_expectation_matches":

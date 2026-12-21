@@ -6,6 +6,18 @@ compilation still selects R0/NASM; these sources are not translated to that
 compatibility language. The [toolchain guide](../../docs/compiler/CANONICAL_TOOLCHAIN.md)
 explains profiles, projects, installation and remaining host dependencies.
 
+## Hex formatter
+
+[`hex_byte.nql`](hex_byte.nql) converts 171 to two uppercase hexadecimal
+digits followed by a newline. It selects digits from immutable bytes,
+fills a [local buffer](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md)
+and copies three bytes into the output arena. The example exits with
+zero after writing `AB` and the newline.
+
+```sh
+./nqlc --backend canonical --run examples/canonical/hex_byte.nql -o /tmp/nql-hex
+```
+
 ## Option parser
 
 [`ready.nql`](ready.nql) compares a program argument with a static

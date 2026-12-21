@@ -17,7 +17,7 @@ Machine-Level Foundation
 ```
 
 The Machine-Level Foundation, Stage 0, B0 Bootstrap Compiler, and C0 Core
-Compiler through C0.25 plus the experimental C0.42 frontend/backend are implemented. A stage
+Compiler through C0.25 plus the experimental C0.43 frontend/backend are implemented. A stage
 is not marked implemented
 until its artifacts and reproducible tests exist. C0.20 adds indirect byte
 loading for terminating, byte-exact source traversal; C0.21 adds the matching
@@ -69,8 +69,10 @@ That checkpoint's post-fix component/proof/MCP/public/assurance results and
 then-unrun full main remain distinguished from later qualified results in the
 [validation history](../docs/project/VALIDATION.md).
 
+C0.43 adds [local byte buffers](compiler/c0/LOCAL_BUFFERS.md). An
+unshadowed call to a buffer intrinsic selects NQAF/16 for the entire unit.
 C0.42 adds [checked access to static bytes](compiler/c0/BYTE_ACCESS.md).
-An unshadowed call to `bytes_len` or `bytes_at` selects NQAF/15.
+An unshadowed call to `bytes_len` or `bytes_at` selects NQAF/15 unless /16 is needed.
 C0.41 [signatures](compiler/c0/SIGNATURES.md) let both programming paths
 pass immutable static bytes through ordinary functions. The matched pair
 checks /14 source annotations, positional types and bottom before emission.

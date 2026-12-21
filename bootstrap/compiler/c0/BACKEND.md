@@ -2,11 +2,38 @@
 
 ## Inspect lowering
 
-Ordinary NQAF/1–15 input emits an executable. The private four-byte
+Ordinary NQAF/1–16 input emits an executable. The private four-byte
 `NQIV` request selects a [projection of the lowering tables](IR_INSPECTION.md)
 after the same validation and code generation. Byte 6820184 records
 the request. The output buffer holds either ELF or NQIL. The request
 changes neither compiler profile selection nor the source grammar.
+
+## Internal record layout
+
+The backend keeps the original version, dialect and code layout. Only
+after the complete header, count, token and packet bounds have passed
+does it widen NQAF/1–4 input in place. Each pair of bytes becomes four
+bytes with a zero high half. In a row the first pair carries kind and
+flags, the next five carry spans and IDs. The last two preserve the
+reserved bytes at offsets 24–25 and 28–29. The common row validator
+checks both tails for every legacy row, so invalid padding still fails
+at the original source position. Source text and graph data remain
+untrusted until validation finishes.
+
+For source length `s`, pair `i` moves from `16 + s + 2*i` to
+`32 + s + 4*i`. The backend processes pairs in descending order. Every
+write is above all unread pairs. It then shifts the source from offset
+16 to 32 in descending byte order. The final source byte precedes row
+one. At most 4,096 pairs and 8,192 source bytes move, with an exclusive
+end of 24,608 in the existing input arena. NQAF/5–16 need no copy for
+this step. The private NQIV prefix still uses its own input framing.
+
+This trades a bounded copy on older inputs for a single field layout
+in the compiler. Keeping both layouts in every pass would preserve the
+repeated width checks in validation, lowering and emission. The internal
+rows never become a new wire version. Legacy frame slots, target code,
+public AST, IR and ABI stay unchanged. Roll back the backend source,
+its B0-built seed and checksum together, then refresh component proofs.
 
 ## Stream helper encoding
 
@@ -38,6 +65,22 @@ When changing these instructions, update the machine-order comments,
 check the destinations of the relative branches and validate the
 fault stubs against the declared runtime errors. Review the full
 416-byte region before accepting a new fixture digest.
+
+## C0.43 local buffers
+
+For [NQAF/16](LOCAL_BUFFERS.md) require a resolved buffer intrinsic.
+Validate the literal, argument prefix and owner before reserving storage.
+Use the high byte of the brace table to distinguish code, comments
+and quoted text. Advance from each constructor name through the final
+argument delimiter, checking the exact decimal span and group balance.
+Each step advances a source cursor or the record number. Reject
+overlapping anchors and partial or unrelated decimal runs. Every function accounts for all declaration sites
+and the peak temporary depth within its existing 512 words.
+The internal constructor receives the payload header address in `r10`.
+It stores the length and zeroes the payload. The access helpers compare
+the full unsigned index before touching a byte. Both arena profiles use
+the same guards, including inside an unsafe block. A failed index uses
+`C0R-013` and preserves the existing fault and cleanup protocol.
 
 ## C0.42 byte access
 
@@ -117,7 +160,7 @@ retains name, arity and native-permission checks. Older /1..12 rules remain.
 Declared-bottom calls and physical fallthrough have a defined C0R-011/70 guard;
 failed diagnostics retain74. Main has no bottom-to-exit-status conversion.
 [NEVER.md](NEVER.md) defines fields, flow, exact costs, bounds and qualification.
-The [ELF layout decision](ELF_LAYOUT.md) describes when /13 or /14 omits unused
+The [ELF layout decision](ELF_LAYOUT.md) describes when versions /13 through /16 omit unused
 padding and how to locate the same runtime addresses in each layout.
 
 The compiler selects the output addresses of the shared write handler
@@ -289,7 +332,7 @@ and controlled error exits attempt one release per acquired mapping, including
 failed diagnostic writes; resource failures use C0R-007/74. Runtime details and
 publication ordering are recorded in [RUNTIME_IO.md](RUNTIME_IO.md).
 
-The record view selects header/record stride and integer width once. Legacy
+The input header selects the external stride and integer width. Legacy
 NQAF/1..4 retain 16-byte records, u16 fields, their 8,192/512/512 source/token/node
 bounds, node-ID frame slots and successful executable bytes. NQAF/5 has 32-byte
 headers/records, u32 spans and IDs, at most 262,144 source bytes and 65,536
@@ -367,6 +410,7 @@ Binary expressions and calls consume operands only after evaluation; argument
 prefixes keep all preceding arguments live. Completed statements and conditions
 release their temporaries. Permanent slots plus peak live temporaries must fit
 512 i64 slots in the unchanged 4,096-byte frame or fail as C0B-007 before output.
+A buffer reservation that exceeds that budget gets a frame-specific message.
 Six SysV arguments, 16-byte call alignment and depth 64 including main remain
 unchanged. Intrinsic helpers do not consume the user call-depth budget.
 

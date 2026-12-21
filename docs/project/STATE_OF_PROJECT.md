@@ -32,7 +32,10 @@ outside the canonical compiler stages.
 - C0.31 capacity/access foundation: completed and verified within its original scope
 - Experimental [Core IR inspection](../../bootstrap/compiler/c0/IR_INSPECTION.md)
   exposes the checked lowering tables through `--dump-ir`. It keeps the
-  existing Core value types, profiles and NQAF/1–15 inputs.
+  two existing profiles and NQAF/1–16 inputs.
+- C0.43 [local byte buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) in NQAF/16.
+  A lexical binding owns a fixed block of the current frame. The backend
+  rejects escape and checks every read and write.
 - C0.42 [checked byte access](../../bootstrap/compiler/c0/BYTE_ACCESS.md) in NQAF/15.
   The experimental pair reads static bytes and diagnoses invalid indices.
 - C0.41 [typed function signatures](../../bootstrap/compiler/c0/SIGNATURES.md) in NQAF/14. The matched pair checks static-byte and i64 parameters, calls and results before emitting ELF. This extension remains experimental.
@@ -205,7 +208,7 @@ the exact current contract and its safety/verification limits.
 - The active AST backend checks i64, immutable static bytes and
   [bottom](../../bootstrap/compiler/c0/NEVER.md#type-and-flow-rules) within one
   compilation unit. Bottom carries no value. The CLI, project tools and MCP
-  expose the experimental C0.42 subset with the bounds above. Modules and
+  expose the experimental C0.43 subset with the bounds above. Modules and
   the Full Compiler remain unimplemented.
 - C0.25's older 49-byte token-table helper assumes complete tokenizer output;
   it does not validate short input framing and is not the new source frontend
@@ -236,16 +239,17 @@ compiler profile, leaving 13,067 source bytes. The frontend is unchanged.
 A small `return !0` program
 now occupies 83,520 bytes on disk. The 8 MiB output buffer stays fixed.
 
-Changes to the component pair require fresh [generation and host checks](VALIDATION.md#c042-byte-access-qualification).
+Changes to the component pair require fresh [generation and host checks](VALIDATION.md#c043-local-buffer-qualification).
 Use `bytes` annotations for static byte values. Implicit conversions across
 integer and byte boundaries are rejected. The C0.41 backend uses 241,404
 source bytes, 55,808 tokens and 46,139 nodes, leaving 20,740 source bytes.
-The experimental C0.42 pair still processes both compiler sources as
-NQAF/5. The frontend consumes 101,029 source bytes, 22,243 tokens and
-19,224 nodes. With IR inspection and the
-[packed stream helpers](../../bootstrap/compiler/c0/BACKEND.md#stream-helper-encoding),
-the backend consumes 243,056 source bytes, 55,775 tokens and 45,874
-nodes. This leaves 19,088 source bytes, 9,761 tokens and 19,662 nodes
+The experimental C0.43 pair still processes both compiler sources as
+NQAF/5. The frontend consumes 102,414 source bytes, 22,575 tokens and
+19,471 nodes. With local storage, IR inspection,
+[packed stream helpers](../../bootstrap/compiler/c0/BACKEND.md#stream-helper-encoding)
+and a [single internal row layout](../../bootstrap/compiler/c0/BACKEND.md#internal-record-layout),
+the backend consumes 249,260 source bytes, 56,792 tokens and 46,720
+nodes. This leaves 12,884 source bytes, 8,744 tokens and 18,816 nodes
 within the current limits. Larger features need to account for all three.
 Default programs keep 64 KiB of byte storage. The explicit compiler profile
 maps 16 MiB RW/NX. Preserve the B0-built boundary and the C0.25 emitter gates.

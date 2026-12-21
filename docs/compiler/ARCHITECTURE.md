@@ -59,12 +59,13 @@ prove deterministic instruction emission, memory and control-flow patches,
 symbol resolution, runnable ELF generation, diagnostics, and resource cleanup.
 
 Bootstrap Compiler B0 is implemented and built by Stage 0. It builds the C0.25
-bounded emitter and the separate C0.42 source frontend and AST backend. These
+bounded emitter and the separate C0.43 source frontend and AST backend. These
 components compile typed functions, lexical control flow, byte/stream
 operations, structural return analysis, checked unary negation, eager i64 bitwise operations and explicitly
 scoped native operations, short-circuit logic, checked shifts and checked signed
-remainder, [checked reads of static bytes](../../bootstrap/compiler/c0/BYTE_ACCESS.md)
-and explicit bottom results directly to ELF64. NQAF/1..15 is the versioned
+remainder, [checked reads of static bytes](../../bootstrap/compiler/c0/BYTE_ACCESS.md),
+[fixed local buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md)
+and explicit bottom results directly to ELF64. NQAF/1..16 is the versioned
 frontend/backend boundary; the backend validates the stream independently before code generation.
 The runtime contract and gates are in
 [RUNTIME_IO.md](../../bootstrap/compiler/c0/RUNTIME_IO.md),

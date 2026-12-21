@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import struct
 import subprocess
 import sys
@@ -39,6 +40,7 @@ GENERATION_ORACLES = (
     "test_c0_signatures.SignatureTests.test_generation_signature_contract",
     "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract",
     "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract",
+    "test_c0_local_buffers.LocalBufferTests.test_generation_local_buffer_contract",
     "test_c0_capacity_backend.CapacityBackendTests.test_wide_header_and_graph_mutations",
     "test_c0_capacity_backend.CapacityBackendTests.test_legacy_byte_parity_and_limits",
     "test_c0_capacity_backend.CapacityBackendTests.test_high_global_ids_use_local_frames",
@@ -87,6 +89,28 @@ def fingerprint(data):
     return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def store_capture(path, data):
+    """Keep independent files while avoiding writes for large ELF zero runs."""
+    sparse = len(data) >= 4 * 1024 * 1024 and data.startswith(b"\x7fELF")
+    with path.open("xb") as stream:
+        if not sparse:
+            if stream.write(data) != len(data):
+                raise OSError(f"short evidence write: {path}")
+            return
+        block = 65536
+        zero = bytes(block)
+        for start in range(0, len(data), block):
+            chunk = data[start:start + block]
+            if chunk != zero:
+                stream.seek(start)
+                if stream.write(chunk) != len(chunk):
+                    raise OSError(f"short ELF write: {path}")
+        # The last complete block may itself be a hole.
+        stream.truncate(len(data))
+    if path.read_bytes() != data:
+        raise OSError(f"ELF readback mismatch: {path}")
+
+
 def first_difference(left, right):
     for offset, (a, b) in enumerate(zip(left, right)):
         if a != b:
@@ -109,6 +133,7 @@ class Evidence:
                  ROOT / "tests/bootstrap/c032_support.py",
                  ROOT / "examples/canonical/native_cat.nql",
                  ROOT / "examples/canonical/ready.nql",
+                 ROOT / "examples/canonical/hex_byte.nql",
                  ROOT / "tests/bootstrap/c0_native_os.sh",
                  ROOT / "tests/bootstrap/fixtures/c032/predecessor/hashes.json",
                  *ROOT.glob("tests/bootstrap/fixtures/c032/predecessor/*.nql"), *binaries.values(),
@@ -118,6 +143,7 @@ class Evidence:
                  ROOT / "tests/bootstrap/test_c0_signatures.py",
                  ROOT / "tests/bootstrap/test_c0_byte_access.py",
                  ROOT / "tests/bootstrap/test_c0_lowering.py",
+                 ROOT / "tests/bootstrap/test_c0_local_buffers.py",
                  ROOT / "bootstrap/compiler/c0/inspect_ir.nql",
                  ROOT / "bootstrap/compiler/b0/compiler.nql0",
                  ROOT / "bootstrap/stage0/x86_64-linux/stage0.seed",
@@ -139,8 +165,22 @@ class Evidence:
         self.save()
 
     def save(self):
-        (self.path / "receipt.json").write_text(
-            json.dumps(self.receipt, indent=2, sort_keys=True) + "\n")
+        try:
+            self._publish()
+        except BaseException:
+            # A later diagnostic save must never publish an abandoned success.
+            self.receipt["component_generations_verified"] = False
+            raise
+
+    def _publish(self):
+        # Publish only closed, complete snapshots. If storage fails, leave
+        # the previous receipt intact. A .pending file cannot qualify a run.
+        data = (json.dumps(self.receipt, indent=2, sort_keys=True) + "\n").encode()
+        with tempfile.NamedTemporaryFile(dir=self.path, prefix="receipt-", suffix=".pending",
+                                         delete=False) as stream:
+            if stream.write(data) != len(data):
+                raise OSError("short generation receipt write")
+        os.replace(stream.name, self.path / "receipt.json")
 
     def unchanged(self):
         for name, expected in self.identities.items():
@@ -151,31 +191,58 @@ class Evidence:
         self.unchanged()
         self.read_artifact(binary)
         started = time.monotonic()
-        result = None
+        result = primary = None
         try:
             result = run_native(binary, data, args=args, timeout=timeout, cwd=ROOT)
             return result
-        except subprocess.TimeoutExpired as error:
-            result = error
+        except BaseException as error:
+            primary = error
+            if isinstance(error, subprocess.TimeoutExpired):
+                result = error
             raise
         finally:
-            if result is not None:
-                self.observed(label, binary, data, result, time.monotonic() - started, timeout)
-            self.unchanged()
-            self.read_artifact(binary)
+            try:
+                try:
+                    if result is not None:
+                        self.observed(label, binary, data, result, time.monotonic() - started, timeout)
+                finally:
+                    self.unchanged()
+                    self.read_artifact(binary)
+            except (OSError, AssertionError) as failure:
+                # A launch failure has no streams. A timeout may have both.
+                # In either case the producer error remains primary.
+                if primary is not None:
+                    raise primary from failure
+                raise
 
     def observed(self, label, binary, data, result, elapsed, timeout, *, timed_out=False):
         prefix = self.path / f"{len(self.receipt['stages']):03d}-{label}"
         output, error_output = result.stdout or b"", result.stderr or b""
+        errors = {}
         for suffix, content in (("stdin", data), ("stdout", output), ("stderr", error_output)):
-            Path(str(prefix) + "." + suffix).write_bytes(content)
-        self.receipt["stages"].append(dict(
+            try:
+                store_capture(Path(str(prefix) + "." + suffix), content)
+            except OSError as error:
+                # A failed stream must not suppress a sibling or its producer status.
+                errors[suffix] = error
+        stage = dict(
             label=label, command=list(result.args) if isinstance(
                 result, subprocess.CompletedProcess) else list(result.cmd),
             binary=str(binary), input=fingerprint(data), stdout=fingerprint(output),
             stderr=fingerprint(error_output), returncode=getattr(result, "returncode", None),
             timed_out=timed_out or isinstance(result, subprocess.TimeoutExpired),
-            timeout_seconds=timeout, elapsed_seconds=elapsed, prefix=str(prefix)))
+            timeout_seconds=timeout, elapsed_seconds=elapsed, prefix=str(prefix))
+        if errors:
+            details = {name: dict(kind=type(exc).__name__, errno=exc.errno)
+                       for name, exc in errors.items()}
+            self.receipt["rejections"].append(dict(stage=stage, capture_errors=details))
+            capture_error = next(iter(errors.values()))
+            try:
+                self.save()
+            except OSError as publication_error:
+                raise capture_error from publication_error
+            raise capture_error
+        self.receipt["stages"].append(stage)
         self.save()
 
     def read_artifact(self, path):
@@ -195,7 +262,7 @@ class Evidence:
 
     def artifact(self, label, data):
         path = self.path / (label + ".artifact")
-        path.write_bytes(data)
+        store_capture(path, data)
         self.receipt["artifacts"][label] = dict(path=str(path), **fingerprint(data))
         self.save()
         return path
@@ -215,12 +282,23 @@ class Evidence:
         self.receipt["checks"].append(check)
         try:
             yield
-            check["passed"] = True
-        except Exception as error:
+        except BaseException as error:
             check["error"] = str(error)
+            try:
+                self.save()
+            except OSError as failure:
+                # A second write failure must not hide the producer timeout
+                # or replace the first capture failure in its cause chain.
+                check["save_error"] = str(failure)
+                if error.__cause__ is None:
+                    raise error from failure
             raise
-        finally:
+        check["passed"] = True
+        try:
             self.save()
+        except BaseException:
+            check["passed"] = False
+            raise
 
 
 ORACLE_SECONDS = 1200
@@ -425,7 +503,7 @@ class GenerationCase(unittest.TestCase):
         command = [sys.executable, "-B", "-W", "error::ResourceWarning", "-m", "unittest", "-v",
                    *GENERATION_ORACLES]
         components, environments = {}, {}
-        errors, failures = {}, {}
+        errors, failures, deadlines = {}, {}, {}
 
         def cleanup(generation, directory):
             try:
@@ -476,22 +554,54 @@ class GenerationCase(unittest.TestCase):
                         for name, path in pairs[generation].items():
                             current = fingerprint(self.evidence.read_artifact(path))
                             self.assertEqual(dict(path=str(path), **current), components[generation][name])
+                        if timed_out:
+                            deadlines[generation] = self.failureException("generation oracle timed out")
+                            raise deadlines[generation]
                         self.assertIsNotNone(result.returncode)
-                        self.assertFalse(timed_out, "generation oracle timed out")
                         self.assertIsNone(cleanup_error)
                         self.assertTrue(0 < elapsed < ORACLE_SECONDS, "invalid oracle duration")
                         self.validate_generation_oracle(generation, result, elapsed)
                         self.assertFalse(os.path.lexists(environments[generation]["TMPDIR"]))
+                        self.assertNotIn(generation + "-record", errors, "incomplete oracle evidence")
                 except Exception as error:
                     failures[generation] = error
+            expired = [g for g, (_, _, timed_out, _) in results.items() if timed_out]
+            if errors or expired:
+                # An aggregate failure replaces the individual subtests. Keep
+                # the sibling check and the separate cause attached by checked()
+                # if saving a diagnostic failed. A bare timeout needs no copy.
+                for generation, error in failures.items():
+                    if error is not deadlines.get(generation):
+                        errors[generation + "-check"] = error
+                    if error.__cause__ is not None:
+                        errors[generation + "-check-cause"] = error.__cause__
             if errors:
                 self.evidence.receipt["oracle_errors"] = {key: str(error) for key, error in errors.items()}
-                self.evidence.save()
+                try:
+                    self.evidence.save()
+                except OSError as error:
+                    errors["receipt"] = error
 
-        # Infrastructure errors must prevent promotion even if all completed
-        # checks passed. Report the cause before any derivative cancellation.
+        # A failed launch can cancel its sibling. Report the launch first.
+        # Otherwise keep a deadline failure visible even if recording it or
+        # the other generation failed. All infrastructure errors block promotion.
         if errors:
-            raise min(errors.values(), key=lambda error: isinstance(error, CancelledError))
+            primary = min((launch_errors or errors).values(),
+                          key=lambda error: isinstance(error, CancelledError))
+            if expired and not launch_errors:
+                # Workspace cleanup runs before transcript recording. Retain the
+                # first recording failure and its cause chain even if both fail.
+                primary = next((e for k, e in errors.items() if k.endswith("-record")), primary)
+                message = "generation oracle timed out: " + ", ".join(expired)
+                # The exception chain identifies the OS error, but only the
+                # keys tell which generation and publication step failed.
+                for key, error in errors.items():
+                    message += f"\n{key}: {error}"
+                raise self.failureException(message) from primary
+            for key, error in errors.items():
+                if hasattr(primary, "add_note"):
+                    primary.add_note(f"generation evidence: {key}" if error is primary else f"{key}: {error}")
+            raise primary
         self.assertEqual(set(results), {"B", "C"})
         for generation, failure in failures.items():
             with self.subTest(generation=generation, corpus="named-oracles"):
@@ -680,7 +790,18 @@ class GenerationCase(unittest.TestCase):
                 self.assertTrue(actual.stderr.startswith(b"input:"), actual.stderr)
                 self.assertIn(b"[" + code + b"]", actual.stderr)
 
-    def executable(self, label, data):
+    def builder_output(self, label):
+        path = self.work / label
+        info = path.lstat()
+        self.assertTrue(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "invalid builder output")
+        self.assertGreaterEqual(info.st_size, 64)
+        self.assertLessEqual(info.st_size, 8388608)
+        return path.read_bytes()
+
+    def executable(self, label, data=None, *, from_builder=False):
+        if from_builder:
+            self.assertIsNone(data)
+            data = self.builder_output(label)
         self.assertGreaterEqual(len(data), 64)
         self.assertLessEqual(len(data), 8388608)
         self.assertEqual(data[:7], b"\x7fELF\x02\x01\x01")
@@ -705,9 +826,13 @@ class GenerationCase(unittest.TestCase):
                 nonexecutable_stack = not flags & 1
         self.assertTrue(executable_entry)
         self.assertTrue(nonexecutable_stack)
-        self.evidence.artifact(label, data)
         path = self.work / label
-        path.write_bytes(data)
+        if from_builder:
+            # B0 wrote the selected generation A image directly to this path.
+            self.assertTrue(self.builder_output(label) == data, "builder output changed")
+        else:
+            store_capture(path, data)
+        self.evidence.artifact(label, data)
         path.chmod(0o755)
         self.evidence.seals[path] = fingerprint(data)
         return path
@@ -732,7 +857,8 @@ class ComponentGenerationTests(GenerationCase):
                 result = self.evidence.run(label, self.binaries["b0"], args=(
                     "--compiler-profile", str(source_path), "-o", str(output)), timeout=1200)
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b"", b""))
-                generations.setdefault(f"A{repeat}", {})[name] = self.executable(label, output.read_bytes())
+                generations.setdefault(f"A{repeat}", {})[name] = self.executable(
+                    label, from_builder=True)
             self.evidence.equal("A1-A2-" + name,
                                 self.evidence.read_artifact(generations["A1"][name]),
                                 self.evidence.read_artifact(generations["A2"][name]))
@@ -756,7 +882,8 @@ class ComponentGenerationTests(GenerationCase):
             self.corpus(generation, generations[generation])
             self.native_corpus(generation, generations[generation])
         verified = self.run_generation_oracles({g: generations[g] for g in ("B", "C")})
-        if verified and all(check["passed"] for check in self.evidence.receipt["checks"]):
+        if (verified and not self.evidence.receipt["rejections"]
+                and all(check["passed"] for check in self.evidence.receipt["checks"])):
             self.evidence.unchanged()
             for artifact in self.evidence.receipt["artifacts"].values():
                 self.assertEqual(fingerprint(Path(artifact["path"]).read_bytes()),

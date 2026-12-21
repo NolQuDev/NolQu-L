@@ -256,7 +256,7 @@ Backend C0B-010 text uses separate offset 6825400 rather than overwriting the
 existing diagnostic length table. The ELF buffer remains `[0x800000,0x1000000)`.
 
 The table uses offsets from the generated image base `0x400000`. They
-are file offsets in contiguous executables. For compact /13 through /15 files, use
+are file offsets in contiguous executables. For compact /13 through /16 files, use
 the [second load segment](ELF_LAYOUT.md) to translate these addresses.
 
 | Relative address | Purpose |

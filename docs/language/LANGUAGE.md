@@ -114,7 +114,7 @@ sign, and zero divisors or INT64_MIN%-1 fault with located C0R-001/70. This
 checked-quotient policy and independent /11 validation are defined in
 [REMAINDER.md](../../bootstrap/compiler/c0/REMAINDER.md); it does not change R0.
 
-Experimental C0.42 precedence, highest first, is calls/grouping, right-associative
+Experimental C0.43 precedence, highest first, is calls/grouping, right-associative
 prefix `-`/`~`/`not`/`!`, `*`/`/`/`%`, `+`/`-`, `<<`/`>>`, relational, equality,
 `&`, `^`, `|`, `and`, `or`. Binary operators associate left.
 Thus `6&3==2` means `6&(3==2)`. R0 keeps its shared
@@ -219,9 +219,37 @@ load on an empty value. Use `and` to guard a load, since `&` evaluates
 both sides. The [two calls](../../bootstrap/compiler/c0/BYTE_ACCESS.md) need no
 `unsafe` block. A user function with either name takes precedence.
 
+### Local byte buffers
+
+Use `let b = buffer(3)` for a mutable sequence of three zeroed bytes.
+The size is an integer literal from 1 to 4072. The combined reservations,
+locals and temporaries must also fit the function's 4096-byte frame.
+
+```nql
+fn main() {
+    let b = buffer(3)
+    buffer_set(b, 2, 511)
+    if buffer_len(b) != 3 { return 1 }
+    return buffer_get(b, 2) != 255
+}
+```
+
+The example exits with zero. A store writes the low eight bits and
+returns zero. A load returns an i64 from 0 to 255. Indexing starts at
+zero. An invalid index faults with `C0R-013`, even in an unsafe block.
+A loop initializes a fresh zeroed value whenever it reaches the declaration.
+
+Only `buffer_len`, `buffer_get` and `buffer_set` may consume the owner,
+in their first argument. Keep the binding local. Copying, reassigning,
+returning or passing it to another function gives a compile error.
+To send a byte across a function boundary, pass the result of
+`buffer_get`. A user function of the same name overrides an intrinsic.
+See the [hex formatter](../../examples/canonical/hex_byte.nql) and the
+[representation and lifetime rules](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md).
+
 ### Using `!` in canonical Core
 
-Select the experimental C0.42 frontend and backend with `nqlc --backend canonical`.
+Select the experimental C0.43 frontend and backend with `nqlc --backend canonical`.
 
 | Form | Meaning | Example |
 | --- | --- | --- |
@@ -283,8 +311,9 @@ the end of the function.
 The choice between `!` and `not` can matter when a function ends at an
 `if`. A prefix `!` or a result declaration `-> !` selects at least NQAF/13
 for the whole source file. Inhabited annotations select at least /14.
-An unshadowed byte access call takes precedence. For example,
-`fn main(){return !bytes_len("")}` selects /15. All three versions share
+An unshadowed static byte access call selects at least /15. For example,
+`fn main(){return !bytes_len("")}` selects /15. A buffer intrinsic brings
+the file to /16. Versions /13 through /16 share
 the flow rules. Compare these three files independently.
 
 | Complete source | Canonical compiler result |

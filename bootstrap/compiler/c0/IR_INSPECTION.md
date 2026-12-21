@@ -55,7 +55,7 @@ generates no machine load. Use the matched ELF to inspect instructions.
 
 The reader checks the cursor against the envelope of the selected
 format. The code starts at 220 for /1 and /2, or 238 for /3 and /4
-and /6 through /15. Version /5 can carry either stub, so its lower
+and /6 through /16. Version /5 can carry either stub, so its lower
 bound is 220. The last possible cursor is 24,000 through /4 and
 6,291,456 from /5 onward. These limits allow a zero-length operation
 at the end of the code region. Only the backend has the full layout.
@@ -83,7 +83,7 @@ one complete NQAF stream, including its magic and exact length. The marker
 can be split across reads. Recognize it once at byte zero. The same NQAF
 validator owns both routes. Nested markers, an empty payload, trailing
 bytes and malformed records must fail without producing an image or view.
-Existing NQAF/1–15 input still requests an ELF. The source interface never
+Existing NQAF/1–16 input still requests an ELF. The source interface never
 accepts a transport header as authority to skip a check.
 
 After validation the component writes a 16-byte little-endian header
@@ -103,7 +103,7 @@ source offsets in bytes and ends each row with a newline.
 | Byte | Encoding | Meaning |
 | --- | --- | --- |
 | 0 | u8 | Operation. Keep the NQAF kind except for the splits below. |
-| 1 | u8 | No value (0), i64 (1), static bytes (2) or never (3). A function records its result type. |
+| 1 | u8 | No value (0), i64 (1), static bytes (2), never (3) or local buffer (4). A function records its result type. |
 | 2 | u8 | Calls only. Bit 0 marks a non-returning target. Bit 1 records divergent arguments. |
 | 3 | u8 | Function or call arity, or the parameter's position. |
 | 4 | u16 | One-based frame slot in the current function, at `rbp - 8 * slot`. A place uses its binding. |
@@ -118,9 +118,12 @@ source offsets in bytes and ends each row with a newline.
 Kind 4 splits into `load` (4), `bind` (6) and assignment `place` (7).
 Kind 42 splits into `call` (42) and `intrinsic` (8). The resolved tag
 selects the interpretation before any numeric comparison. The intrinsic
-codes 513 through 524 identify `byte_load`, `byte_store`, `input_read`,
+codes 513 through 528 identify `byte_load`, `byte_store`, `input_read`,
 `output_write`, `error_write`, `arg_count`, `arg_copy`, `byte_address`,
-`syscall6`, `write`, `bytes_len` and `bytes_at`, in order.
+`syscall6`, `write`, `bytes_len`, `bytes_at`, `buffer`, `buffer_len`,
+`buffer_get` and `buffer_set`, in order. In [NQAF/16](LOCAL_BUFFERS.md)
+type 4 names a frame-local value. Its binding slot does not expose the
+payload address or permit aliasing.
 [The reader](inspect_ir.nql) enumerates the other operations. They
 include the existing argument and statement links, checked arithmetic,
 bitwise operations, control delimiters, unsafe regions and unit root.

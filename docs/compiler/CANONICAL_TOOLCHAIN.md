@@ -3,7 +3,7 @@
 The current development version is `1.0.0-alpha.2` on channel `dev`.
 Version strings in the checkpoint evidence below identify the runs that produced it.
 
-The experimental C0.42 frontend/backend can be selected through the existing
+The experimental C0.43 frontend/backend can be selected through the existing
 `nqlc`, `nql`, installed commands and MCP tools. Default source behavior remains
 `nasm`/Reference Compiler R0. This connects implemented components to public
 commands; Full Compiler, self-hosting and Verified status remain false.
@@ -66,11 +66,23 @@ selection remain unchanged.
 C0.41 adds [annotated signatures](../../bootstrap/compiler/c0/SIGNATURES.md).
 Either `: bytes` on a parameter or `-> bytes` on a function lets an
 immutable static value cross that boundary. Explicit `i64` is equivalent
-to omission in the type system. These annotations select /14 unless
-the unit also resolves a C0.42 [byte intrinsic](../../bootstrap/compiler/c0/BYTE_ACCESS.md).
-That selects /15, which needs a matching backend. Upgrade both components
-together. `bytes_len` counts decoded bytes and `bytes_at` reads one byte
+to omission in the type system. A unit that resolves a C0.43
+[buffer intrinsic](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) selects
+/16 even if it has no byte intrinsics. Otherwise a resolved C0.42
+[byte intrinsic](../../bootstrap/compiler/c0/BYTE_ACCESS.md) selects /15,
+and these annotations alone select /14. Upgrade both components together. `bytes_len` counts decoded bytes and `bytes_at` reads one byte
 as a nonnegative i64. Use a length check to guard an index.
+
+A [local buffer](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) is mutable
+and belongs to one binding. Use the matched C0.43 pair and both updated
+inspection readers. The following example writes `AB` and a newline.
+
+```bash
+./nqlc --backend canonical --run examples/canonical/hex_byte.nql -o /tmp/nql-hex
+./nqlc --backend canonical --dump-ir examples/canonical/hex_byte.nql
+```
+
+Look for `nqaf=16`, `type=buffer` and the four resolved buffer operations.
 
 ## Compile, Check And Run
 

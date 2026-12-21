@@ -12,16 +12,18 @@ The Core/Experimental lists below describe the Reference Compiler R0
 compatibility language. Canonical C0 has its own bounded experimental subset;
 parser recognition and concept-document targets do not imply support in both.
 
-### Canonical C0.42 Experimental Subset
+### Canonical C0.43 Experimental Subset
 
 - checked signed i64, lexical bindings, comparisons, if/else and while
 - immutable byte literals, inferred i64/static-byte local types and complete
   `write(value)` with exact user-function priority
 - [optional `i64` and `bytes` annotations](../../bootstrap/compiler/c0/SIGNATURES.md)
   on ordinary parameters and results. Omitted types stay i64. General
-  strings, polymorphism and ownership checking remain outside this subset.
+  strings, polymorphism and general ownership checking remain outside this subset.
 - [checked static byte access](../../bootstrap/compiler/c0/BYTE_ACCESS.md) with
   `bytes_len(s)` and `bytes_at(s, i)`, both returning i64
+- [fixed local buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) with
+  a single lexical owner, mandatory index checks and no heap dependency
 - logical prefix `!` and verified `fn f() -> !` bottom contracts, preserving
   unreachable type/permission checks and defined guards for a returning target
 - checked signed `%`, with dividend-signed remainder and zero/MIN%-1 faults
@@ -35,7 +37,7 @@ parser recognition and concept-document targets do not imply support in both.
 - native `arg_count` and byte-preserving `arg_copy`
 - contextual lexical `unsafe` blocks with a required nonempty invariant comment
 - unsafe checked `byte_address` and raw Linux x86_64 `syscall6`
-- direct standalone ELF, NQAF/1..14 compatibility and additive /15 dialect 14
+- direct standalone ELF, NQAF/1..15 compatibility and additive /16 dialect 15
 - actual native file-reader source and verified scoped/generation execution
 
 The C0.32 baseline exact-source Linux qualification of `Testing` at `75b2309f` passes eleven gates,

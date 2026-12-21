@@ -44,6 +44,40 @@ before moving on. The adopting parent reaps orphaned grandchildren.
 Report unverified cleanup of identified workers even if other workers
 exit normally. Keep failed transcripts separate from successful runs.
 
+## Internal AST layout check
+
+Run `test_legacy_record_fields_and_reserved_bytes` in the
+[capacity backend suite](../../tests/bootstrap/test_c0_capacity_backend.py).
+Expect 25 capacity and five storage tests. Check the quiet summary in
+`c0_backend` and the ordered identities in `c0_capacity`. A 29-test
+transcript predates this check and cannot qualify this revision.
+Compare the five fields of every projected IR row against the original
+16-byte records for versions 1 through 4. Include a direct packet at both
+legacy storage limits. For each reserved byte in the first, middle and
+last rows, require a located C0B-002 error and empty output on both paths.
+The legacy parity test also compares executables to the frozen predecessor.
+Repeat the wide boundary, component and CLI checks with the same inputs.
+
+## C0.43 local buffer qualification
+
+Run the [local buffer suite](../../tests/bootstrap/test_c0_local_buffers.py)
+directly and through `tests/bootstrap/c0_capacity.sh`. Require all eight
+named methods, then `PASS c0-local-buffers` between `PASS c0-lowering`
+and `PASS c0-capacity`. Check the source identities of the test, gate,
+generation runner and [hex formatter](../../examples/canonical/hex_byte.nql).
+Keep all 53 previous selectors in order. Insert the buffer contract after
+lowering and run all 54 with each fresh B and C pair. Each must run
+the formatter and the owner, size, full-width load and index tests in
+both profiles. A missing or changed input invalidates the cached result.
+Metadata alone leaves `local_buffers_verified` false.
+
+Check nested bindings, disjoint recursion, loop reinitialization,
+side-effect order, bounds faults and failed diagnostics, including
+mapped arena cleanup. Reject truncated digit runs and invalid owner links
+before emitting either ELF or IR. Check the current compiler sources
+against the limits below. Verify the CLI with both inspections and
+retain older user-defined functions with the four names.
+
 ## Core IR projection qualification
 
 Run the four [lowering tests](../../tests/bootstrap/test_c0_lowering.py)
@@ -53,7 +87,7 @@ identities of the suite, reader source, generation runner, gate and
 both example inputs (`native_cat.nql` and `ready.nql`). Changing or
 removing either example invalidates a cached result. Keep
 all 52 previous selectors in order and insert the lowering contract after
-byte access. Require the full 53 from each fresh B and C pair. Each pair
+byte access. Require this 53-selector subsequence in both fresh pairs. Each pair
 rebuilds the reader and checks the image digest, both profiles, shadowed
 calls, bottom, fused negation and actual x86_64 load offsets.
 
@@ -211,6 +245,40 @@ Native C0.39 run took 2,178 seconds. The new suites and expanded B/C
 header/oracle matrices require additional execution time. This host budget
 retains every required check and existing per-command resource limit;
 reaching the deadline still fails qualification.
+
+### Capturing large generation images
+
+Keep each executable, transcript and artifact independent. When a capture
+starts with the ELF magic and occupies at least 4 MiB, the generation test
+skips complete 64 KiB zero blocks. It sets the exact logical length and
+reads the file back before recording the stage or artifact. A readback
+failure disqualifies the run. Generation A checks that the output from
+B0 is a regular file with one link and a size of 64 through 8388608
+bytes before reading it. An independently saved artifact records the
+same bytes.
+
+On a stream error, try the other streams and retain the producer status,
+expected hashes and failed stream names in `rejections` when space allows.
+An incomplete capture cannot count as a stage. A timeout remains a timeout
+if recording its output also fails. This also applies to the named B and C
+suites. A launch error takes precedence over a subsequent identity error
+or a sibling cancellation or timeout. A rejected transcript or unpublished
+check cannot count as a passing check, even when its child exited
+successfully. If a deadline coincides with a changed input or a failed
+check publication, report the timeout. Include each failed check and its
+publication error in the aggregate diagnostics. A failed receipt write
+clears the in-memory verification flag before a retry. Receipt updates
+replace the previous snapshot only after a complete write and close.
+Ignore `.pending` files when judging a run. These workspaces have the
+lifetimes described above.
+An exclusive capture preserves any existing partial file until cleanup.
+Temporary executables are removed even when `C031_WORK` retains transcripts.
+
+Run `python3 -B -W error::ResourceWarning tests/bootstrap/test_c0_proof_integration.py -v`
+to check byte equality, trailing holes, independent files, partial failures
+and the generation producer controls. Allocated blocks depend on the
+filesystem. Compare lengths and SHA-256 over the complete logical contents.
+Budget for full sizes on filesystems without sparse allocation.
 
 ### Native Termux bundle history
 

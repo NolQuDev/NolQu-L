@@ -150,6 +150,44 @@ class CanonicalCliTests(unittest.TestCase):
                     b":2:10: error[C0R-012]: byte index out of range, check bytes_len\n"), failed.stderr)
                 self.assertEqual(list(self.temps.iterdir()), [])
 
+    def test_local_buffer_access_lifetime_and_inspection(self):
+        example = ROOT / "examples/canonical/hex_byte.nql"
+        for selected in (0, 1):
+            options = ["--compiler-profile"] if selected else []
+            with self.subTest(profile=selected):
+                ran = self.cli(*options, "--run", example, "-o", self.output)
+                self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (0, b"AB\n", b""))
+                before = self.output.read_bytes()
+                self.source.write_text(
+                    'fn main(){let local=buffer(2) write("skip me")\n'
+                    '  return buffer_get(local,2)}\n')
+                for flag, prefix in (("--dump-ast", b"NQAF/16 dialect=15"),
+                                     ("--dump-ir", b"NQIL/1 nqaf=16")):
+                    parsed = self.cli(*options, flag, self.source)
+                    self.assertEqual((parsed.returncode, parsed.stderr), (0, b""))
+                    self.assertTrue(parsed.stdout.startswith(
+                        prefix + f" profile={selected} ".encode()), parsed.stdout)
+                    self.assertNotIn(b"skip me", parsed.stdout)
+                    if flag == "--dump-ir":
+                        self.assertIn(b"bind type=buffer", parsed.stdout)
+                        self.assertIn(b"name=buffer_get argc=2", parsed.stdout)
+                self.assertEqual(self.output.read_bytes(), before)
+                failed = self.cli(*options, "--run", self.source, "-o", self.output)
+                self.assertEqual((failed.returncode, failed.stdout), (70, b"skip me"))
+                self.assertTrue(failed.stderr.endswith(
+                    b":2:10: error[C0R-013]: buffer index out of range, check buffer_len\n"),
+                    failed.stderr)
+                retained = self.output.read_bytes()
+                self.source.write_text('fn main(){let a=buffer(3)\n  let b=a return 0}\n')
+                for flag in ("--run", "--dump-ir"):
+                    output = ["-o", self.output] if flag == "--run" else []
+                    bad = self.cli(*options, flag, self.source, *output)
+                    self.assertEqual((bad.returncode, bad.stdout), (1, b""))
+                    self.assertIn(f"{self.source}:2:".encode(), bad.stderr)
+                    self.assertIn(b"error[C0B-012]: buffer", bad.stderr)
+                    self.assertEqual(self.output.read_bytes(), retained)
+                    self.assertEqual(list(self.temps.iterdir()), [])
+
     def test_bang_on_write_counts_and_short_circuit_bottom(self):
         self.source.write_text(
             "fn stop() -> ! { stop() }\n"
