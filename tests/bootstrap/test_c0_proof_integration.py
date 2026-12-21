@@ -1,6 +1,8 @@
 """Bounded proof-producer controls. No compiler generation is built here."""
 
 from contextlib import ExitStack, contextmanager
+import errno
+import json
 import os
 from pathlib import Path
 import select
@@ -22,7 +24,285 @@ REQUIRED_SELECTORS = (
     "test_c0_signatures.SignatureTests.test_generation_signature_contract",
     "test_c0_byte_access.ByteAccessTests.test_generation_byte_access_contract",
     "test_c0_lowering.CanonicalIrTests.test_generation_lowering_contract",
+    "test_c0_local_buffers.LocalBufferTests.test_generation_local_buffer_contract",
 )
+
+
+class CaptureStorageTests(unittest.TestCase):
+    """Exercise the three real record paths without running a compiler."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="capture-")
+        self.addCleanup(folder.cleanup)
+        self.case = generations.GenerationCase(methodName="runTest")
+        self.case.work = Path(folder.name)
+        with mock.patch.dict(os.environ, C031_WORK=folder.name):
+            self.evidence = generations.Evidence("records", {})
+        self.case.evidence = self.evidence
+        self.addCleanup(self.evidence.close)
+        self.image = (generations.STAGE / "c0-backend.seed").read_bytes().ljust(4 << 20, b"\0")
+
+    def test_zero_blocks_do_not_require_duplicate_writes(self):
+        # Count requested writes, not allocated blocks. Some filesystems
+        # materialize a hole even when the producer skips the entire range.
+        original = Path.open
+        counts = {}
+
+        def measured(path, mode="r", *args, **kwargs):
+            stream = original(path, mode, *args, **kwargs)
+            if "b" in mode and ("w" in mode or "x" in mode):
+                write = stream.write
+
+                def counted(data):
+                    counts[path] = counts.get(path, 0) + len(data)
+                    return write(data)
+
+                stream.write = counted
+            return stream
+
+        with mock.patch.object(Path, "open", measured):
+            run = subprocess.CompletedProcess(["builder"], 0, self.image, b"")
+            self.evidence.observed("built", "builder", b"", run, 0.01, 2)
+            exe = self.case.executable("generated", self.image)
+        raw = self.evidence.path / "000-built.stdout"
+        saved = self.evidence.path / "generated.artifact"
+        for path in (raw, saved, exe):
+            self.assertEqual(path.read_bytes(), self.image)
+            self.assertLess(counts[path], len(self.image) // 2)
+        self.assertEqual(self.evidence.receipt["stages"][0]["stdout"],
+                         generations.fingerprint(self.image))
+        self.assertEqual(self.evidence.seals[exe], generations.fingerprint(self.image))
+        exe.write_bytes(b"changed")
+        with self.assertRaisesRegex(AssertionError, "artifact identity"):
+            self.evidence.read_artifact(exe)
+        self.assertEqual(raw.read_bytes(), self.image)
+        self.assertEqual(saved.read_bytes(), self.image)
+
+    def test_partial_tail_and_interior_bytes(self):
+        for index, data in enumerate((self.image + b"tail\0", self.image[:-1] + b"x",
+                                      b"\x7fELF" + b"\xff" * (4 << 20),
+                                      b"wire" + self.image, b"", b"\x7fELF\0")):
+            with self.subTest(index=index):
+                path = self.evidence.artifact(f"binary-{index}", data)
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_builder_output_is_checked_in_place(self):
+        output = self.case.work / "A1-backend"
+        output.write_bytes(self.image)
+        with mock.patch.object(Path, "read_bytes", side_effect=(self.image, self.image + b"x")):
+            with self.assertRaisesRegex(AssertionError, "builder output changed"):
+                self.case.executable(output.name, from_builder=True)
+        self.assertEqual(output.read_bytes(), self.image)
+        self.assertNotIn(output, self.evidence.seals)
+        self.assertNotIn(output.name, self.evidence.receipt["artifacts"])
+        self.assertEqual(self.case.executable(output.name, from_builder=True), output)
+        self.assertEqual(self.evidence.seals[output], generations.fingerprint(self.image))
+
+        linked = self.case.work / "A2-backend"
+        linked.symlink_to(output.name)
+        with mock.patch.object(Path, "read_bytes") as read:
+            with self.assertRaisesRegex(AssertionError, "invalid builder output"):
+                self.case.executable(linked.name, from_builder=True)
+            read.assert_not_called()
+        self.assertNotIn(linked, self.evidence.seals)
+        self.assertNotIn(linked.name, self.evidence.receipt["artifacts"])
+        self.assertEqual(self.evidence.read_artifact(output), self.image)
+
+    def test_builder_rejects_multiple_links_and_invalid_size_before_read(self):
+        # Native Termux may not expose os.link. Use the same metadata
+        # boundary on every host, without creating a second filesystem link.
+        name = "A1-frontend"
+        for links, size in ((2, len(self.image)), (1, 0), (1, 63), (1, 8388609)):
+            with self.subTest(links=links, size=size):
+                metadata = mock.Mock(st_mode=0o100700, st_size=size, st_nlink=links)
+                with (mock.patch.object(Path, "lstat", return_value=metadata),
+                      mock.patch.object(Path, "read_bytes") as read):
+                    with self.assertRaises(AssertionError):
+                        self.case.executable(name, from_builder=True)
+                    read.assert_not_called()
+        self.assertEqual(self.evidence.seals, {})
+        self.assertEqual(self.evidence.receipt["artifacts"], {})
+
+    def test_failed_capture_leaves_partial_evidence_unsealed(self):
+        # Simulate an interrupted readback after the output has been closed.
+        run = subprocess.CompletedProcess(["builder"], 74, self.image, b"write failed")
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("readback failed")):
+            with self.assertRaisesRegex(OSError, "readback failed"):
+                self.evidence.observed("partial", "builder", b"src", run, 0.01, 2)
+        self.assertEqual(self.evidence.receipt["stages"], [])
+        prefix = self.evidence.path / "000-partial"
+        self.assertEqual(prefix.with_suffix(".stdin").read_bytes(), b"src")
+        self.assertEqual(prefix.with_suffix(".stdout").read_bytes(), self.image)
+        self.assertEqual(prefix.with_suffix(".stderr").read_bytes(), b"write failed")
+        record = self.rejected("partial", "stdout")
+        self.assertEqual(record["returncode"], 74)
+        self.assertIs(record["timed_out"], False)
+        self.assertEqual(record["stderr"], generations.fingerprint(b"write failed"))
+        with self.assertRaises(FileExistsError):
+            self.evidence.observed("partial", "builder", b"new", run, 0.01, 2)
+        self.assertEqual(prefix.with_suffix(".stdin").read_bytes(), b"src")
+        self.assertEqual(self.evidence.receipt["stages"], [])
+
+    def rejected(self, label, stream):
+        receipt = json.loads((self.evidence.path / "receipt.json").read_bytes())
+        self.assertEqual(receipt["stages"], [])
+        self.assertIs(receipt["component_generations_verified"], False)
+        rejection, = receipt["rejections"]
+        self.assertEqual(list(rejection["capture_errors"]), [stream])
+        self.assertEqual(rejection["stage"]["label"], label)
+        return rejection["stage"]
+
+    def test_receipt_failure_keeps_the_original_capture_error(self):
+        run = subprocess.CompletedProcess(["builder"], 74, b"", b"failed")
+        with (mock.patch.object(generations, "store_capture",
+                                side_effect=OSError(errno.EIO, "capture")),
+              mock.patch.object(os, "replace", side_effect=OSError(errno.ENOSPC, "receipt"))):
+            with self.assertRaises(OSError) as caught:
+                self.evidence.observed("partial", "builder", b"src", run, 0.01, 2)
+        self.assertEqual(caught.exception.errno, errno.EIO)
+        self.assertEqual(caught.exception.__cause__.errno, errno.ENOSPC)
+        rejection, = self.evidence.receipt["rejections"]
+        self.assertEqual(set(rejection["capture_errors"]), {"stdin", "stdout", "stderr"})
+        self.assertEqual(self.evidence.receipt["stages"], [])
+
+    def test_timeout_remains_primary_when_a_stream_fails(self):
+        program = generations.STAGE / "c0-backend.seed"
+        timeout = subprocess.TimeoutExpired([str(program)], 3, output=self.image,
+                                            stderr=b"partial error")
+        original = Path.read_bytes
+
+        def read(path):
+            if path.suffix == ".stdout":
+                raise OSError("readback failed")
+            return original(path)
+
+        with (mock.patch.object(generations, "run_native", side_effect=timeout),
+              mock.patch.object(Path, "read_bytes", read)):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                self.evidence.run("slow", program, b"src", timeout=3)
+        self.assertIs(caught.exception, timeout)
+        self.assertIsInstance(timeout.__cause__, OSError)
+        record = self.rejected("slow", "stdout")
+        self.assertIsNone(record["returncode"])
+        self.assertIs(record["timed_out"], True)
+        self.assertEqual(record["timeout_seconds"], 3)
+        self.assertEqual(record["stdout"], generations.fingerprint(self.image))
+        self.assertEqual(Path(record["prefix"] + ".stderr").read_bytes(), b"partial error")
+
+    def test_launch_error_stays_primary_when_a_sealed_input_changes(self):
+        program = self.case.work / "fixture"
+        program.write_bytes(b"original")
+        self.evidence.seals[program] = generations.fingerprint(program.read_bytes())
+        denied = PermissionError(errno.EACCES, "failed launch")
+
+        def deny(*args, **kwargs):
+            program.write_bytes(b"changed")
+            raise denied
+
+        with mock.patch.object(generations, "run_native", side_effect=deny):
+            with self.assertRaises(PermissionError) as caught:
+                self.evidence.run("cannot-launch", program)
+        self.assertIs(caught.exception, denied)
+        self.assertIsInstance(denied.__cause__, AssertionError)
+        self.assertIn("artifact identity changed", str(denied.__cause__))
+        self.assertEqual(self.evidence.receipt["stages"], [])
+        self.assertEqual(self.evidence.receipt["rejections"][0]["path"], str(program))
+        self.assertIs(self.evidence.receipt["component_generations_verified"], False)
+
+    def test_post_run_identity_error_cannot_hide_timeout_or_capture_failure(self):
+        program = self.case.work / "fixture"
+        program.write_bytes(b"original")
+        self.evidence.seals[program] = generations.fingerprint(program.read_bytes())
+        timeout = subprocess.TimeoutExpired([str(program)], 3, output=self.image)
+
+        def expire(*args, **kwargs):
+            program.write_bytes(b"changed")
+            raise timeout
+
+        with (mock.patch.object(generations, "run_native", side_effect=expire),
+              mock.patch.object(generations, "store_capture", side_effect=OSError(errno.EIO, "capture"))):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                self.evidence.run("late", program, timeout=3)
+        self.assertIs(caught.exception, timeout)
+        errors = self.evidence.receipt["rejections"]
+        self.assertTrue(errors[0]["stage"]["timed_out"])
+        self.assertEqual(errors[0]["capture_errors"]["stdout"]["errno"], errno.EIO)
+        self.assertEqual(errors[1]["path"], str(program))
+        self.assertNotEqual(errors[1]["expected"], errors[1]["actual"])
+        self.assertIsInstance(timeout.__cause__, AssertionError)
+        self.assertIn("artifact identity changed", str(timeout.__cause__))
+        self.assertEqual(timeout.__cause__.__context__.errno, errno.EIO)
+
+    def test_failed_publish_cannot_leave_success_for_a_later_save(self):
+        receipt = self.evidence.path / "receipt.json"
+        original = receipt.read_bytes()
+        self.evidence.receipt["component_generations_verified"] = True
+        with mock.patch.object(os, "replace", side_effect=OSError(errno.ENOSPC, "full")):
+            with self.assertRaisesRegex(OSError, "full"):
+                self.evidence.save()
+        self.assertEqual(receipt.read_bytes(), original)
+        self.assertIs(self.evidence.receipt["component_generations_verified"], False)
+        self.evidence.save()
+        self.assertIs(json.loads(receipt.read_bytes())["component_generations_verified"], False)
+
+    def test_full_disk_during_checked_timeout_preserves_producer_failure(self):
+        program = generations.STAGE / "c0-backend.seed"
+        receipt = self.evidence.path / "receipt.json"
+        previous = receipt.read_bytes()
+        timeout = subprocess.TimeoutExpired([str(program)], 5, output=b"old", stderr=b"error")
+        with (mock.patch.object(generations, "run_native", side_effect=timeout),
+              mock.patch.object(os, "replace", side_effect=OSError(errno.ENOSPC, "full")) as failed):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                with self.evidence.checked("interrupted"):
+                    self.evidence.run("slow", program, b"src", timeout=5)
+        self.assertEqual(failed.call_count, 2)
+        self.assertIs(caught.exception, timeout)
+        self.assertEqual(timeout.__cause__.errno, errno.ENOSPC)
+        self.assertEqual(receipt.read_bytes(), previous)
+        self.assertIs(self.evidence.receipt["checks"][0]["passed"], False)
+        self.assertIs(self.evidence.receipt["stages"][0]["timed_out"], True)
+        self.assertIs(self.evidence.receipt["component_generations_verified"], False)
+
+    def test_unpublished_check_cannot_count_as_passed(self):
+        with mock.patch.object(os, "replace", side_effect=OSError(errno.ENOSPC, "full")):
+            with self.assertRaisesRegex(OSError, "full"):
+                with self.evidence.checked("unpublished"):
+                    pass
+        check, = self.evidence.receipt["checks"]
+        self.assertIs(check["passed"], False)
+        self.assertIs(self.evidence.receipt["component_generations_verified"], False)
+
+    def test_failed_receipt_publication_preserves_previous_contents(self):
+        path = self.evidence.path / "receipt.json"
+        previous = path.read_bytes()
+        self.evidence.receipt["blocker"] = "recording failed"
+        with mock.patch.object(os, "replace", side_effect=OSError("no space")):
+            with self.assertRaisesRegex(OSError, "no space"):
+                self.evidence.save()
+        self.assertEqual(path.read_bytes(), previous)
+        self.evidence.save()
+        self.assertEqual(json.loads(path.read_bytes())["blocker"], "recording failed")
+
+    def test_short_write_cannot_be_sealed(self):
+        stream = mock.MagicMock()
+        stream.__enter__.return_value = stream
+        stream.write.return_value = 1
+        with mock.patch.object(Path, "open", return_value=stream):
+            for data in (b"small", self.image):
+                with self.assertRaisesRegex(OSError, "short .* write"):
+                    self.evidence.artifact("short", data)
+        self.assertEqual(self.evidence.receipt["artifacts"], {})
+
+    def test_existing_record_and_failed_readback_cannot_be_sealed(self):
+        retained = self.evidence.path / "retained.artifact"
+        retained.write_bytes(b"keep")
+        with self.assertRaises(FileExistsError):
+            self.evidence.artifact("retained", self.image)
+        self.assertEqual(retained.read_bytes(), b"keep")
+        with mock.patch.object(Path, "read_bytes", return_value=self.image[:-1] + b"x"):
+            with self.assertRaisesRegex(OSError, "readback"):
+                self.evidence.artifact("unverified", self.image)
+        self.assertEqual(self.evidence.receipt["artifacts"], {})
 
 
 class GenerationProofIntegrationTests(unittest.TestCase):
@@ -105,9 +385,10 @@ class GenerationProofIntegrationTests(unittest.TestCase):
             pairs = {"B": self.pair if pair is None else pair, "C": self.other}
             self.pair_passed = self.case.run_generation_oracles(pairs)
 
-    def run_case(self, **environment):
+    def run_case(self, *, failfast=False, **environment):
         # Keep the bounded evidence fixture, but use the real subtest runner.
         result = unittest.TestResult()
+        result.failfast = failfast
         with mock.patch.object(self.case, "setUp", return_value=None), \
                 mock.patch.object(self.case, "runTest", lambda: self.invoke(**environment), create=True):
             self.case.run(result)
@@ -222,6 +503,8 @@ class GenerationProofIntegrationTests(unittest.TestCase):
             result = self.run_case()
         self.assertEqual(len(result.errors), 1)
         self.assertIn("late failure launching C", result.errors[0][1])
+        if hasattr(OSError, "add_note"):
+            self.assertIn("generation evidence: C", result.errors[0][1])
         receipt = self.case.evidence.receipt
         self.assertEqual([s["label"] for s in receipt["stages"]], ["B-named-oracles"])
         self.assertEqual(set(receipt["machine_evidence"]), {"B"})
@@ -247,6 +530,8 @@ class GenerationProofIntegrationTests(unittest.TestCase):
         self.assertEqual(set(receipt["machine_evidence"]), {"B", "C"})
         self.assertFalse(receipt["component_generations_verified"])
         self.assertIn("workspace cleanup failed", str(receipt.get("oracle_errors")))
+        if hasattr(OSError, "add_note"):
+            self.assertIn("generation evidence: C-workspace", result.errors[0][1])
 
     def test_producer_runs_named_never_and_signature_oracles_with_generated_pair(self):
         self.invoke(PROOF_REQUIRED_SELECTORS=" ".join(REQUIRED_SELECTORS))
@@ -335,6 +620,127 @@ class GenerationProofIntegrationTests(unittest.TestCase):
         with mock.patch.object(subprocess, "Popen", side_effect=spawn), \
                 mock.patch.object(generations, "collect_oracle", side_effect=collect_at_deadline):
             yield
+
+    def test_oracle_timeout_survives_failed_capture_and_receipt(self):
+        capture = generations.store_capture
+        replace = os.replace
+        cleanup = tempfile.TemporaryDirectory.cleanup
+        cases = [(g, d, full, False) for g in "BC" for d in "BC" for full in (False, True)]
+        cases.append(("C", "C", True, True))
+        for stalled, damaged, full, denied in cases:
+            with self.subTest(generation=stalled, damaged=damaged, full=full, denied=denied):
+                self.new_evidence(f"{stalled}-{damaged}-{full}-{denied}")
+                cleaned = []
+
+                def clean(directory):
+                    cleanup(directory)
+                    if denied and Path(directory.name).name.startswith("c031-oracle-"):
+                        cleaned.append(directory.name)
+                        if len(cleaned) == 2:  # ExitStack closes C, then B
+                            raise OSError(errno.EACCES, "failed workspace cleanup")
+
+                evidence = self.case.evidence
+                label = damaged + "-named-oracles"
+                failed = False
+
+                def ready(child):
+                    self.assertTrue(select.select([child.stderr], [], [], 10)[0], "missing stall marker")
+
+                def store(path, data):
+                    nonlocal failed
+                    if path.name.endswith("-" + label + ".stderr"):
+                        failed = True
+                        raise OSError(errno.EIO, "failed stderr")
+                    capture(path, data)
+
+                def publish(src, dst):
+                    # Also simulate persistent disk exhaustion after a stream error.
+                    if full and failed:
+                        raise OSError(errno.ENOSPC, "full")
+                    replace(src, dst)
+
+                with (mock.patch.object(generations, "store_capture", store),
+                      mock.patch.object(os, "replace", publish),
+                      mock.patch.object(tempfile.TemporaryDirectory, "cleanup", clean),
+                      self.expire_after_ready(stalled, ready)):
+                    deadline = "generation oracle timed out: " + stalled
+                    with self.assertRaisesRegex(AssertionError, deadline) as caught:
+                        self.invoke(PROOF_HANG=stalled)
+                self.assertTrue(failed)
+                cause = caught.exception.__cause__
+                self.assertEqual(cause.errno, errno.EIO)
+                if full:
+                    self.assertEqual(cause.__cause__.errno, errno.ENOSPC)
+                    self.assertIn("receipt:", str(caught.exception))
+                    if damaged == "B":
+                        self.assertIn("C-record:", str(caught.exception))
+                if denied:
+                    self.assertIn("B-workspace", str(caught.exception))
+                    self.assertIn("failed workspace cleanup", str(caught.exception))
+                receipt = evidence.receipt
+                rejection, = receipt["rejections"]
+                self.assertEqual(rejection["stage"]["label"], label)
+                self.assertIs(rejection["stage"]["timed_out"], stalled == damaged)
+                self.assertEqual(list(rejection["capture_errors"]), ["stderr"])
+                self.assertEqual([s["label"] for s in receipt["stages"]],
+                                 [g + "-named-oracles" for g in ("B", "C") if g != damaged])
+                self.assertEqual([c["label"] for c in receipt["checks"]],
+                                 ["B-named-oracles", "C-named-oracles"])
+                self.assertEqual([c["passed"] for c in receipt["checks"]],
+                                 [not full and g not in (stalled, damaged) for g in ("B", "C")])
+                if not full:
+                    saved = json.loads((evidence.path / "receipt.json").read_bytes())
+                    self.assertEqual(saved["checks"], receipt["checks"])
+                self.assertIs(receipt["component_generations_verified"], False)
+
+    def test_sibling_publication_failure_cannot_hide_deadline(self):
+        def ready(child):
+            self.assertTrue(select.select([child.stderr], [], [], 10)[0], "missing stall marker")
+
+        replace = os.replace
+        for mode in ("direct", "ordinary", "failfast"):
+            with self.subTest(mode=mode):
+                self.new_evidence("publish-" + mode)
+                receipt = self.case.evidence.receipt
+
+                def publish(src, dst):
+                    checks = receipt["checks"]
+                    if len(checks) == 1 and checks[0]["passed"]:
+                        raise OSError(errno.ENOSPC, "No space left on device")
+                    if len(checks) == 2 and "error" in checks[1] and "save_error" not in checks[1]:
+                        raise OSError(errno.EIO, "Input/output error")
+                    if "oracle_errors" in receipt and mode != "ordinary":
+                        raise OSError(errno.EROFS, "Read-only file system")
+                    replace(src, dst)
+
+                with mock.patch.object(os, "replace", publish), self.expire_after_ready("C", ready):
+                    if mode == "direct":
+                        with self.assertRaisesRegex(AssertionError, "generation oracle timed out: C") as caught:
+                            self.invoke(PROOF_HANG="C")
+                        self.assertEqual(caught.exception.__cause__.errno, errno.ENOSPC)
+                        self.assertIn("B-check: ", str(caught.exception))
+                        self.assertIn("C-check-cause: ", str(caught.exception))
+                        self.assertIn("Input/output error", str(caught.exception))
+                        self.assertIn("Read-only file system", str(caught.exception))
+                    else:
+                        result = self.run_case(failfast=mode == "failfast", PROOF_HANG="C")
+                        self.assertEqual(result.errors, [])
+                        self.assertEqual(len(result.failures), 1)
+                        report = result.failures[0][1]
+                        for message in ("generation oracle timed out: C", "No space left on device",
+                                        "Input/output error", "B-check: ", "C-check-cause: "):
+                            self.assertIn(message, report)
+                        if mode == "failfast":
+                            self.assertIn("Read-only file system", report)
+                        else:
+                            path = self.case.evidence.path / "receipt.json"
+                            saved = json.loads(path.read_bytes())
+                            self.assertEqual(saved["oracle_errors"], receipt["oracle_errors"])
+                            self.assertIn("Input/output error", str(saved["oracle_errors"]))
+                self.assertEqual([s["timed_out"] for s in receipt["stages"]], [False, True])
+                self.assertEqual([c["passed"] for c in receipt["checks"]], [False, False])
+                self.assertIn("Input/output error", receipt["checks"][1]["save_error"])
+                self.assertIs(receipt["component_generations_verified"], False)
 
     def test_stalled_child_times_out_independently_and_is_reaped(self):
         for stalled in ("B", "C"):

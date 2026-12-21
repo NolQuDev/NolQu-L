@@ -276,6 +276,8 @@ class NativeRuntimeTests(unittest.TestCase):
         for body,status,code in [('return arg_copy(0,0,1)',74,9),('return arg_copy(0-1,0,8)',70,8),
                                   (raw_body('return syscall6(39,16777200)')+'return 0',70,4),
                                   ('byte_store(0,7) return bytes_at("",0)',70,12),
+                                  ('byte_store(0,7) let a=buffer(1) return buffer_get(a,1)',70,13),
+                                  ('byte_store(0,7) let a=buffer(1) return buffer_set(a,4294967296,2)',70,13),
                                   ('return arg_copy(0,16777216,1)',70,4),('return arg_count()',1,None)]:
             binary=self.program('fn main(){'+body+'}',True)
             if code is None:

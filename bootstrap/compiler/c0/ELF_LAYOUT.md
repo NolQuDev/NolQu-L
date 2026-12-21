@@ -1,4 +1,4 @@
-# ADR · Compact x86_64 Linux images for NQAF/13 through /15
+# ADR · Compact x86_64 Linux images for NQAF/13 through /16
 
 **Experimental Core backend.** Small programs reserve up to 6 MiB for
 instructions before the shared runtime. Copying all that padding into each
@@ -12,7 +12,7 @@ Let `end` be the exclusive end of emitted instructions relative to
 `0x400000`, captured before the relocation pass reuses the cursor. Round
 `end + 3 × 56` up to a multiple of 65,536 to obtain `split`. The backend
 keeps the block count in arena byte 6819924. With `end ≤ 0x600000`, it fits
-in 97 blocks. Only validated /13 through /15 programs with `split < 0x600000` use the
+in 97 blocks. Only validated /13 through /16 programs with `split < 0x600000` use the
 following layout. Let `tail` be the original image extent minus `0x600000`.
 
 | Program header | File range | Virtual address | Permissions |
@@ -50,7 +50,7 @@ Tools should translate an address inside a file-backed load with
 `p_offset + (address - p_vaddr)`. The second load starts at file offset
 `split`. Offsets reported relative to the image base, such as `0x600c40`
 for the shift suffix, are still valid in memory. NQAF/1 through /12 and
-/13 through /15 programs without a whole block to omit keep the contiguous layout,
+/13 through /16 programs without a whole block to omit keep the contiguous layout,
 two headers at byte 64 and the original image size. Existing executables
 remain usable. Rebuilding a compact /13 program changes its file hash.
 

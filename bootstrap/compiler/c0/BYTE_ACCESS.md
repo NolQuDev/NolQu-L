@@ -54,6 +54,8 @@ default. This is not a full implementation of the three Safety modes.
 ## Representation, trust and machine cost
 
 Select wide NQAF/15, dialect 14, only for an actual unshadowed access call.
+A [local buffer intrinsic](LOCAL_BUFFERS.md) takes priority and selects /16,
+which retains the static access rules.
 This choice applies to every function, including earlier unannotated ones.
 For example, `fn main(){if 1{return bytes_len("A")}}` returns 1. The
 backend checks both ends of each function name and the lexical position

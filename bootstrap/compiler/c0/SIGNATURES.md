@@ -77,7 +77,8 @@ no payload even in a bytes function. `fn f(x: !)` is rejected.
 
 One explicit inhabited annotation selects NQAF/14, dialect 13, for the
 unit, even when there is also `!` syntax. A resolved [byte access](BYTE_ACCESS.md)
-selects /15 and keeps these signature rules. Runtime profiles 0 and 1 use the
+selects /15 unless a [local buffer intrinsic](LOCAL_BUFFERS.md) selects /16.
+Both retain these signature rules. Runtime profiles 0 and 1 use the
 same rules. The 32-byte header and record widths, counts, source, postorder
 expressions, statement links, arity bound and node kinds do not change.
 Only two record kinds use new values of the byte at +1.

@@ -23,6 +23,8 @@ python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_byte_acc
 printf 'PASS c0-byte-access\n'
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_lowering.py" -v
 printf 'PASS c0-lowering\n'
+python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_local_buffers.py" -v
+printf 'PASS c0-local-buffers\n'
 printf 'PASS c0-capacity\n'
 
 python3 -B -W error::ResourceWarning "$ROOT_DIR/tests/bootstrap/test_c0_component_generations.py" -v

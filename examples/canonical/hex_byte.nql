@@ -1,0 +1,20 @@
+# Format one byte as two uppercase hexadecimal characters and a newline.
+# Only the final three bytes cross into the output arena.
+fn print_hex(value: i64) -> i64 {
+    if value < 0 or value > 255 { return 2 }
+    let digits = "0123456789ABCDEF"
+    let line = buffer(3)
+    buffer_set(line, 0, bytes_at(digits, value >> 4))
+    buffer_set(line, 1, bytes_at(digits, value & 15))
+    buffer_set(line, 2, 10)
+    let i = 0
+    while i < buffer_len(line) {
+        byte_store(i, buffer_get(line, i))
+        i = i + 1
+    }
+    return output_write(0, i) != i
+}
+
+fn main() -> i64 {
+    return print_hex(171)
+}

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- Recover 5,474 bytes of Core backend source by
+  [widening legacy AST rows once](../../bootstrap/compiler/c0/BACKEND.md#internal-record-layout).
+  Keep wire versions and legacy frame rules unchanged. Both proof gates now
+  require all 30 backend capacity tests, including the new legacy row check.
+
+- Format a byte using a [local buffer](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md)
+  in experimental Core C0.43. The [hex formatter](../../examples/canonical/hex_byte.nql)
+  combines a static lookup table, bounded mutable storage and explicit
+  output. The compiler rejects escaping owners and checks every index.
+  Update both Core components and the AST and IR readers together.
+
+- Preserve complete generation records while skipping writes of large
+  all-zero ELF regions. Independently verify the [captured bytes](VALIDATION.md#capturing-large-generation-images)
+  before recording each sparse file. Preserve timeouts across recording
+  errors, distinguish sibling failures and clear stale verification state
+  after a failed write.
+
 - Recover 8,312 source bytes in the Core backend by
   [packing the fixed stream instructions](../../bootstrap/compiler/c0/BACKEND.md#stream-helper-encoding).
   Keep byte access, stream I/O and runtime fault handling byte-compatible.
@@ -24,11 +41,12 @@
 - Read immutable data with [`bytes_len` and `bytes_at`](../../bootstrap/compiler/c0/BYTE_ACCESS.md)
   in experimental canonical Core. Existing functions of the same name
   still win. An executed out-of-bounds index produces `C0R-012`.
-  A unit that uses these builtins selects NQAF/15. Upgrade both components
-  together. Try the [option parser](../../examples/canonical/ready.nql).
+  These builtins select NQAF/15 unless the unit needs a newer format.
+  Upgrade both components together. Try the [option parser](../../examples/canonical/ready.nql).
 - Accept `fn label(n: i64, s: bytes) -> bytes` in the experimental canonical
   compiler. This lets callers reuse static byte values without a copy.
-  Explicit inhabited types select [NQAF/14](../../bootstrap/compiler/c0/SIGNATURES.md).
+  Explicit inhabited types select [NQAF/14](../../bootstrap/compiler/c0/SIGNATURES.md)
+  unless another feature requires a newer format.
   Omitted types still mean i64. Upgrade both components together.
 - Report the expected and supplied types for known `C0B-012` mismatches.
   For argument mismatches the location remains the call in /12 and /13

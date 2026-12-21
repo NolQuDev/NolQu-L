@@ -28,10 +28,14 @@ by the completed capacity milestone; do not restart that work. See
 
 ## Current experimental Core
 
+[C0.43 local buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) give
+one binding a fixed, checked byte sequence. The [hex formatter](../../examples/canonical/hex_byte.nql)
+combines local storage with an explicit output arena.
+
 [C0.42 byte access](../../bootstrap/compiler/c0/BYTE_ACCESS.md) lets a function
 read the length of a static value and load a byte after checking its index.
 Use [ready.nql](../../examples/canonical/ready.nql) to compare an argument
-with a literal. Dynamic data, owned buffers and modules remain separate.
+with a literal. Dynamic storage, general ownership and modules remain separate.
 
 [C0.41 signatures](../../bootstrap/compiler/c0/SIGNATURES.md) give functions
 optional i64 and static-byte annotations. The /14 pair keeps bottom as a
@@ -48,7 +52,7 @@ C0.39 adds immutable quoted bytes, inferred local i64/static-byte types and
 complete stdout writing through NQAF/12. Descriptors/payloads reside in RX for
 program lifetime. In /12, parameters and results remain i64. The shared
 stream-runtime layout still costs roughly 6 MiB for a small /12 write program.
-[NQAF/13 through /15](../../bootstrap/compiler/c0/ELF_LAYOUT.md) can omit unused blocks.
+[NQAF/13 through /16](../../bootstrap/compiler/c0/ELF_LAYOUT.md) can omit unused blocks.
 The [contract](../../bootstrap/compiler/c0/STATIC_BYTES.md) requires fresh
 matched-pair generations, both48-method B/C oracles and platform qualification.
 Earlier receipts do not qualify changed bytes. General string/typed-signature

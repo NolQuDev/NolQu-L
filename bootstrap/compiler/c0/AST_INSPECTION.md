@@ -70,7 +70,7 @@ need separate invalidation and trust rules.
 ## Resource and failure contract
 
 The checker and reader run sequentially. The reader consumes NQAF/1 through
-/15. It reads up to 32 KiB per batch and retains a single line at arena
+/16. It reads up to 32 KiB per batch and retains a single line at arena
 offset 32768, within the default 64 KiB arena even for a source checked with
 `--compiler-profile`. The longest label is 13 bytes. With at most ten decimal
 digits per field, a row is under 256 bytes. The reader skips the bounded

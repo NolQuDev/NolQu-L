@@ -23,14 +23,14 @@ case "${1:-}" in
     --dump-ast)
         label=AST
         reader_name=inspect_ast.nql
-        reader_source=95ffc3cb0b382f2e4f532515dd8ccbc51be88257b6b96d680076ed99aa5744f4
-        reader_image=b21b21dbe52404ca183f0fc5afe3da8b5cdc39ac161526e569e2d1e585bee57d
+        reader_source=9bf3b3eb4a6d14e8a6033822c70068bea31861c48d2d05091d48ecd1b62ff92c
+        reader_image=1f0baaa0d228f4955bb6931cbb7fa492b5197ef368c0f9744494181b7c6f97d7
         ;;
     --dump-ir)
         label=IR
         reader_name=inspect_ir.nql
-        reader_source=468deb5cf3e742bd7f568a3cdab7dbdc0e1ce698f12f9457af8516b6e9b77106
-        reader_image=13a42de2fe9e29369ba7e575cf4b7b6926ec5246e45e234710638d3d9e15ae21
+        reader_source=45d686c0c866cf06c214ebd25c2c295343ddb178e4c9bad74b2a1f8f1c06607f
+        reader_image=ad155848d3130fceed1e1f909479fa617456d04d53a130d945fb7427631c7e5b
         ;;
 esac
 if [[ -n "$label" ]]; then

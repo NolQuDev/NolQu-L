@@ -643,6 +643,66 @@ class CapacityBackendTests(unittest.TestCase):
             struct.pack_into("<H", ast, 8, 8193)
             self.reject(bytes(ast), code=1)
 
+    def test_legacy_record_fields_and_reserved_bytes(self):
+        # Match NQIL fields to the wire, independent of the backend's layout.
+        def verify_projection(wire, version):
+            header, records = decode_nqaf(wire)
+            self.assertEqual((header["version"], wire[5]), (version, 16))
+            result = self.compile_ast(b"NQIV" + wire)
+            self.assertEqual((result.returncode, result.stderr), (0, b""))
+            self.assertEqual(struct.unpack_from("<4s4BII", result.stdout),
+                             (b"NQIL", 1, 40, version, 0, len(records), len(header["source"])))
+            self.assertEqual(len(result.stdout), 16 + 40 * len(records))
+            for i, record in enumerate(records):
+                self.assertEqual(struct.unpack_from("<5I", result.stdout, 24 + i * 40),
+                                 record[2:], i + 1)
+            return result.stdout
+
+        sources = (b"fn main(){\r\nreturn 7}",
+                   b"fn main(){if 1{return 1}return 2}",
+                   b"fn f(x){return x}fn main(){return f(2)}",
+                   b"fn main(){byte_store(1,7)return byte_load(1)}")
+        for version, source in enumerate(sources, 1):
+            with self.subTest(version=version):
+                verify_projection(self.ast(source), version)
+
+        # Exercise the decoder's independent 512-row and 8192-byte limits.
+        # The frontend uses a wide header for the actual token count. Only
+        # this direct fixture supplies the narrow maximum as the token field.
+        source = (b"fn main(){let x=7 return x" + b"+0" * 253 + b"}").rjust(8192, b" ")
+        wide, rows = decode_nqaf(self.ast(source))
+        self.assertEqual((wide["dialect"], len(rows)), (1, 512))
+        self.assertGreater(wide["token_count"], 512)
+        wire = (struct.pack("<4sBB5H", b"NQAF", 1, 16, 0, len(source), 512, 512, 512)
+                + source + b"".join(struct.pack("<BB5H4x", *row) for row in rows))
+        ir = verify_projection(wire, 1)
+        result = self.compile_ast(wire)
+        self.assertEqual((result.returncode, result.stderr), (0, b""))
+        # The last literal still owns its node-ID slot in a legacy frame.
+        # Follow the projected entry into the executable and check both
+        # mov rax, 0 and mov [rbp-4072], rax at the exact cursor.
+        literal = struct.unpack_from("<4BH2B8I", ir, 16 + (509 - 1) * 40)
+        self.assertEqual((literal[0], literal[4], literal[7]), (5, 509, 8190))
+        entry = literal[14]
+        expected = b"\x48\xb8" + bytes(8) + b"\x48\x89\x85" + struct.pack("<i", -8 * 509)
+        self.assertEqual(result.stdout[entry:entry + len(expected)], expected)
+        program = self.execute(result.stdout)
+        self.assertEqual((program.returncode, program.stdout, program.stderr), (7, b"", b""))
+
+        # Each padding byte must still reject at its own row's original
+        # source anchor, including after a CRLF. Neither output may start.
+        source = sources[0]
+        wire = self.ast(source)
+        _, rows = decode_nqaf(wire)
+        self.assertEqual(len(rows), 3)
+        for i, row in enumerate(rows, 1):
+            for padding in range(12, 16):
+                altered = bytearray(wire)
+                altered[len(source) + 16 * i + padding] = 255
+                with self.subTest(row=i, byte=padding):
+                    for prefix in (b"", b"NQIV"):
+                        self.reject(prefix + altered, code=2, source=source, offset=row[2])
+
     def test_fragmented_stream_waits_for_eof(self):
         wire = self.ast(b"fn main(){return 7}".ljust(8193, b" "))
         expected = self.compile_ast(wire)

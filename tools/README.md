@@ -22,7 +22,7 @@ New canonical compiler work belongs under `bootstrap/`.
 - `nql_c0_driver.sh`: private canonical CLI compile/check/run orchestration
 
 The [canonical toolchain guide](../docs/compiler/CANONICAL_TOOLCHAIN.md) covers
-the opt-in C0.31 subset, canonical-only installation and checksum stream example.
+the opt-in C0.43 subset, canonical-only installation and checksum stream example.
 
 ## NolQu-L MCP
 
@@ -33,11 +33,11 @@ Formatter, linter, documentation, and compile-database wrappers are marked
 `experimental` until their CLI contracts are implemented and verified.
 
 `build_c0_frontend` and `run_c0_frontend_probe` are experimental `BUILD` tools
-for the B0-built C0.31 source-to-AST component. `c0_frontend` is available to
+for the B0-built C0.43 source-to-AST component. `c0_frontend` is available to
 artifact/hash/linkage inspection. The combined `run_c0_probe` retains the
 C0.25 emitter and bounded-generation checks, then verifies the current component gates.
 `build_c0_backend` and `run_c0_backend_probe` are also experimental `BUILD`
-tools, for the B0-built C0.31 NQAF-to-ELF component (`c0_backend` in artifact
+tools, for the B0-built C0.43 NQAF-to-ELF component (`c0_backend` in artifact
 inspection). Its probe requires both pinned artifacts and exercises semantic
 validation, checked arithmetic, malformed ASTs and atomic publication. The
 C0.28 gate additionally verifies signed comparisons, nested branches/loops,
@@ -52,9 +52,14 @@ ownership, checked byte-memory access, shared runtime storage and stream I/O.
 `call_statements_verified`, `byte_memory_verified` and `stream_io_verified` also
 remain false unless their respective pinned component gates pass.
 The combined probe advances only when emitter, frontend and backend pass.
-C0.31 also requires the complete capacity/profile/generation gate and validates
+C0.43 also requires the complete capacity/profile/generation gate and validates
 raw evidence, actual sources, selected artifacts, six component comparisons and
-18 named oracle selectors on each of B/C. Separate `capacity_verified`,
+54 named oracle selectors on each of B/C. This includes the IR reader,
+the [local buffer contract](../bootstrap/compiler/c0/LOCAL_BUFFERS.md)
+and the [hex formatter](../examples/canonical/hex_byte.nql). A changed
+example invalidates the stored input identities. The
+`local_buffers_verified` flag requires a complete fresh proof, including
+all eight buffer methods and the generated pairs. Separate `capacity_verified`,
 `compiler_profile_verified` and `component_generation_verified` flags fail
 closed on missing, changed, partial or unsuccessful evidence. Metadata alone
 does not run a compiler or verify those flags. One combined invocation shares

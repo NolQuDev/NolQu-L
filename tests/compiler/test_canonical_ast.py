@@ -93,6 +93,7 @@ class CanonicalAstTests(unittest.TestCase):
             b"fn main(){return !!0!=1}",
             b"fn main()->i64{return 7}",
             (ROOT / "examples/canonical/ready.nql").read_bytes(),
+            (ROOT / "examples/canonical/hex_byte.nql").read_bytes(),
         )
         seen = set()
         for version, source in enumerate(samples, 1):

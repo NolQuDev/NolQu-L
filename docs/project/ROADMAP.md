@@ -13,9 +13,12 @@ self-hosting. Next work must follow measured source coverage and correctness
 gaps, with unchanged canonical trust roots and explicit Safety boundaries.
 The experimental [C0.41 signatures](../../bootstrap/compiler/c0/SIGNATURES.md)
 let helpers accept and return immutable static bytes. Dynamic strings, owned
-resources and general type and module semantics still need separate designs.
+resources beyond fixed local storage and general type and module semantics still need separate designs.
 C0.42 adds [checked byte access](../../bootstrap/compiler/c0/BYTE_ACCESS.md)
 for programs that need to inspect a static label or a binary header.
+C0.43 adds [fixed local buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md)
+with lexical lifetime and no pointer conversion. Dynamic ownership
+and general borrowing remain open.
 The older release-line sketches below are historical planning context, not
 announcements of a supported stable line or a new release/version decision.
 

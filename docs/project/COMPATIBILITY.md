@@ -13,6 +13,20 @@ The wrapper requires `head -c` and a private workspace with room for up
 to 262161 bytes of staged input alongside the AST. Restoring the previous
 wrapper reintroduces unbounded staging and the profile-selection defect.
 
+## C0.43 development compatibility
+
+[Local buffers](../../bootstrap/compiler/c0/LOCAL_BUFFERS.md) add four
+function names. A previously unresolved call may become valid. A global
+user function of the same name still wins regardless of order or arity.
+Existing local identifiers, operators and function signatures keep
+their meaning. No pointer, object format or external ABI is added.
+
+A unit using a new intrinsic selects NQAF/16, dialect 15. Install the
+matched pair, readers and driver together. An older backend cannot
+process this format. Retain the earlier source spelling when targeting
+an older compiler. Replace mutable local storage with separately checked
+arena offsets if required. Regenerate component evidence after any change.
+
 ## C0.42 development compatibility
 
 A call to the new [byte intrinsics](../../bootstrap/compiler/c0/BYTE_ACCESS.md) selects

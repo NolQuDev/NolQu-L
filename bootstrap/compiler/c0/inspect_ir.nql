@@ -104,6 +104,7 @@ fn value_name(code: i64) -> bytes {
     if code == 1 { return "i64" }
     if code == 2 { return "bytes" }
     if code == 3 { return "never" }
+    if code == 4 { return "buffer" }
     return ""
 }
 
@@ -120,6 +121,10 @@ fn intrinsic_name(code: i64) -> bytes {
     if code == 522 { return "write" }
     if code == 523 { return "bytes_len" }
     if code == 524 { return "bytes_at" }
+    if code == 525 { return "buffer" }
+    if code == 526 { return "buffer_len" }
+    if code == 527 { return "buffer_get" }
+    if code == 528 { return "buffer_set" }
     return ""
 }
 
@@ -139,7 +144,12 @@ fn available(op: i64, version: i64) -> i64 {
 }
 
 fn intrinsic_shape(code: i64, version: i64, arity: i64) -> i64 {
-    if code < 513 or code > 524 { return 0 }
+    if code < 513 or code > 528 { return 0 }
+    if code >= 525 {
+        if version < 16 { return 0 }
+        if code <= 526 { return arity == 1 }
+        return arity == code - 525
+    }
     if code >= 523 and version < 15 { return 0 }
     if code == 522 and version < 12 { return 0 }
     if code >= 518 and version < 6 { return 0 }
@@ -195,7 +205,7 @@ fn emit_op(base: i64, id: i64, version: i64, count: i64, length: i64) -> i64 {
         if version < 5 and entry > 24000 { return 0 }
         if version >= 3 and version != 5 and entry < 238 { return 0 }
     }
-    if value > 3 or mode > 3 or arity > 6 or slot > 512 or bottom > 1 or flip > 1 { return 0 }
+    if value > 4 or mode > 3 or arity > 6 or slot > 512 or bottom > 1 or flip > 1 { return 0 }
     let call = op == 8 or op == 42
     let variable = op == 4 or op == 6 or op == 7 or op == 40
     let expression = op == 4 or op == 5 or call or (op >= 15 and op <= 25) or op >= 47
@@ -210,6 +220,10 @@ fn emit_op(base: i64, id: i64, version: i64, count: i64, length: i64) -> i64 {
     if id == count - 1 and (!statement or (version >= 3 and version != 5 and op != 41)) { return 0 }
     if (entry != 0) != (expression or op == 43) { return 0 }
     if guard and (!expression or version < 9 or guard >= count) { return 0 }
+    # Only the constructor, binding and load carry a local owner.
+    # Ordinary functions with ID 525 still use their declared type.
+    if value == 4 and (version < 16 or !(op == 4 or op == 6 or (op == 8 and target == 525))) { return 0 }
+    if op == 8 and target == 525 and value != 4 { return 0 }
     if op == 5 and value != 1 { return 0 }
     if op == 58 and value != 2 { return 0 }
     if op == 40 and (!arity or value == 3) { return 0 }
@@ -271,7 +285,7 @@ fn inspect() -> i64 {
     let profile = byte_load(7)
     let count = u32(8)
     let length = u32(12)
-    if !version or version > 15 or profile > 1 { return 0 }
+    if !version or version > 16 or profile > 1 { return 0 }
     if count < 3 or count > 65536 or !length or length > 262144 { return 0 }
     if version < 5 and (profile or count > 512 or length > 8192) { return 0 }
     let pos = field_value(32768, "NQIL/1 nqaf=", version)

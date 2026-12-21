@@ -5,6 +5,7 @@
 # Percent selects NQAF/11 dialect10, including all preceding operator kinds.
 # Quoted leaves or unshadowed write calls require at least NQAF/12.
 # Exact unshadowed bytes_len/bytes_at calls use NQAF/15 dialect14.
+# Local buffer calls select NQAF/16 dialect15 after global shadowing.
 # Prefix bang or a bottom result annotation selects NQAF/13 dialect12.
 # Explicit i64 or bytes parameter/result types select NQAF/14 dialect13.
 # Flat state transitions are intentional: B0 has no nested statement blocks.
@@ -218,6 +219,14 @@ fn main() {
         byte_store(1180281, (byte_load(1180281) + index * temp) != 0)
         byte_store(1180283, (byte_load(1180283) + (index == 0) * active) != 0)
         byte_store(1180284, (byte_load(1180284) + (index == 0) * temp) != 0)
+        # Four exact names, one flag per call or declaration. Do not
+        # let the shorter constructor match the other three names.
+        active = (kind == 4) * (byte_load(327680 + (pos + 1) * 12) == 10)
+        active = active * (byte_load(start) == 98) * (byte_load(start + 1) == 117) * (byte_load(start + 2) == 102) * (byte_load(start + 3) == 102) * (byte_load(start + 4) == 101) * (byte_load(start + 5) == 114)
+        temp = (ch == 10) * (byte_load(start + 6) == 95)
+        temp = (ch == 6) + temp * (2 * (byte_load(start + 7) == 108) * (byte_load(start + 8) == 101) * (byte_load(start + 9) == 110) + 3 * (byte_load(start + 7) == 103) * (byte_load(start + 8) == 101) * (byte_load(start + 9) == 116) + 4 * (byte_load(start + 7) == 115) * (byte_load(start + 8) == 101) * (byte_load(start + 9) == 116))
+        active = 1180304 + (temp + 4 * index) * active * (temp != 0)
+        byte_store(active, 1)
         temp = (ch == 4) * (byte_load(start) == 109) * (byte_load(start + 1) == 97)
         temp = temp * (byte_load(start + 2) == 105) * (byte_load(start + 3) == 110)
         active = (kind == 4) * (byte_load(327680 + (pos + 1) * 12) == 10)
@@ -261,7 +270,10 @@ fn main() {
     }
     temp = byte_load(1180283) * (byte_load(1180280) == 0)
     temp = temp + byte_load(1180284) * (byte_load(1180281) == 0)
-    byte_store(1180282, temp != 0)
+    active = byte_load(1180305) * (byte_load(1180309) == 0) + byte_load(1180306) * (byte_load(1180310) == 0)
+    active = active + byte_load(1180307) * (byte_load(1180311) == 0) + byte_load(1180308) * (byte_load(1180312) == 0)
+    byte_store(1180313, active != 0)
+    byte_store(1180282, (temp + active) != 0)
     operators = 0
     byte_store(1180032, 1)
     byte_store(1180033, 4)
@@ -296,7 +308,8 @@ fn main() {
     # exact global user shadow, separate from native permission/class flags.
     # 1180268 selects /13; 1180272..75 current FN ID, 1180276..79 arrow offset.
     # 1180269 upgrades /13 to /14, 1180270 holds the current annotation flag.
-    # 1180280..81 declarations, 1180282 selects /15, 1180283..84 calls
+    # 1180280..81 declarations, 1180282 selects /15+, 1180283..84 calls
+    # 1180304 sink, 1180305..08 buffer calls, ..09..12 declarations, ..13 selects /16
     # of bytes_len and bytes_at in that order.
     # NQSC scratch 1180288..303 is separate and keeps its existing lifetime.
     # Action18 opens unsafe directly into statement state5; action9 closes it.
@@ -901,7 +914,7 @@ fn main() {
     kind = kind * (byte_load(1180266) == 0) + 11 * byte_load(1180266)
     kind = kind * (byte_load(1180268) == 0) + 12 * byte_load(1180268)
     kind = kind + byte_load(1180269)
-    kind = kind * (byte_load(1180282) == 0) + 14 * byte_load(1180282)
+    kind = kind * (byte_load(1180282) == 0) + 14 * byte_load(1180282) + byte_load(1180313)
     byte_store(6553600, 78)
     byte_store(6553601, 81)
     byte_store(6553602, 65)
@@ -911,7 +924,7 @@ fn main() {
     byte_store(6553604, byte_load(6553604) * (byte_load(1180265) == 0) + 11 * byte_load(1180265))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180266) == 0) + 12 * byte_load(1180266))
     byte_store(6553604, byte_load(6553604) * (byte_load(1180268) == 0) + 13 * byte_load(1180268) + byte_load(1180269))
-    byte_store(6553604, byte_load(6553604) * (byte_load(1180282) == 0) + 15 * byte_load(1180282))
+    byte_store(6553604, byte_load(6553604) * (byte_load(1180282) == 0) + 15 * byte_load(1180282) + byte_load(1180313))
     byte_store(6553605, 16 + 16 * active)
     byte_store(6553608, count)
     byte_store(6553609, count / 256)
